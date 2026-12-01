@@ -1,0 +1,141 @@
+"""The hub: the protocol-independent heart of the server.
+
+It knows who is online, stores messages through the database and routes them
+to the right connections. It only sees Frame objects, never raw text, so it
+works the same for JSON clients and text-protocol clients.
+
+Owners: member 1 (routing, sync, presence) and member 4 (register, rooms).
+The full message flows are in docs/PROTOCOL.md section 5 - read that first.
+
+Threading: every client connection runs in its own thread, and all of them
+call into this one Hub object. Anything that touches self.online, or that
+must happen in order (save + deliver), runs while holding self.lock.
+"""
+import logging
+import threading
+
+from server.core.frame import ErrorCode, Frame, FrameType  # noqa: F401  (Frame used once implemented)
+
+log = logging.getLogger(__name__)
+
+
+class Hub:
+    def __init__(self, db, stats):
+        self.db = db
+        self.stats = stats
+        # RLock (not Lock) so a method holding the lock can call another one that takes it too.
+        self.lock = threading.RLock()
+        # username -> set of open Connections. One user can be online from
+        # several devices/tabs at once, which is why it is a set.
+        self.online = {}
+        self._handlers = {
+            FrameType.REGISTER: self._on_register,
+            FrameType.HELLO: self._on_hello,
+            FrameType.SEND: self._on_send,
+            FrameType.RECEIVED: self._on_received,
+            FrameType.JOIN: self._on_join,
+        }
+
+    # ---------- called by server/app.py ----------
+
+    def attach(self, conn):
+        """A socket opened. The client is not logged in yet."""
+        self.stats.connection_opened(conn.protocol.name)
+        log.info("%r opened", conn)
+
+    def detach(self, conn):
+        """A socket closed (cleanly or not). Must never disturb other clients."""
+        self.stats.connection_closed(conn.protocol.name)
+        log.info("%r closed", conn)
+        if conn.user is None:
+            return
+        with self.lock:
+            conns = self.online.get(conn.user, set())
+            conns.discard(conn)
+            went_offline = not conns
+            if went_offline:
+                self.online.pop(conn.user, None)
+        if went_offline:
+            self._broadcast_presence()
+
+    def handle(self, conn, frame):
+        """Route one decoded frame from `conn` to the right handler."""
+        handler = self._handlers.get(frame.type)
+        if handler is None:
+            # e.g. a client sending ACK or DELIVER, which only the server may send
+            conn.send_error(ErrorCode.BAD_FRAME, f"clients cannot send {frame.type}")
+            return
+        if conn.user is None and frame.type not in (FrameType.REGISTER, FrameType.HELLO):
+            conn.send_error(ErrorCode.NOT_LOGGED_IN, "send HELLO or REGISTER first")
+            return
+        handler(conn, frame)
+
+    def online_users(self):
+        with self.lock:
+            return sorted(self.online)
+
+    # ---------- frame handlers ----------
+
+    def _on_register(self, conn, frame):
+        # TODO(M4):
+        #   1. Check frame["user"] with is_valid_username() -> else ERROR BAD_NAME.
+        #   2. self.db.create_user(user, password); False -> ERROR USER_EXISTS.
+        #   3. self._login(conn, user), then send WELCOME {user, rooms: []}
+        #      and call self._broadcast_presence().
+        raise NotImplementedError("TODO(M4): Hub._on_register")
+
+    def _on_hello(self, conn, frame):
+        # TODO(M1) (password check uses member 4's db.check_user):
+        #   1. db.check_user(user, password) False -> ERROR AUTH_FAILED, then close.
+        #   2. self._login(conn, user)
+        #   3. send WELCOME {user, rooms: <rooms the user is in, db method by M4>}
+        #   4. for each row in db.fetch_after(user, frame["last_seq"]):
+        #          conn.send(DELIVER frame built from the row)   <- offline sync
+        #   5. self._broadcast_presence()
+        raise NotImplementedError("TODO(M1): Hub._on_hello")
+
+    def _on_send(self, conn, frame):
+        # TODO(M1):
+        #   Hold self.lock for steps 2-4 so every client sees seqs in order.
+        #   1. `to` must be an existing user or room -> else ERROR UNKNOWN_RECIPIENT.
+        #   2. seq, is_new = db.save_message(id, conn.user, to, text, ts)
+        #   3. conn.send(ACK {id, seq})           <- always, even for a resend
+        #   4. if is_new: build DELIVER and send it to every person in
+        #      db.recipients_of(to) plus conn.user, using self._send_to_user().
+        #      If not new, do NOT deliver again (that would be a duplicate).
+        #   5. self.stats.record_message()
+        raise NotImplementedError("TODO(M1): Hub._on_send")
+
+    def _on_received(self, conn, frame):
+        # TODO(M1): db.mark_delivered(conn.user, frame["seq"]).
+        # TODO(M4): if a DELIVER send time was remembered for (seq, user),
+        #   call self.stats.record_relay(ms) for the avg_relay_ms metric.
+        raise NotImplementedError("TODO(M1): Hub._on_received")
+
+    def _on_join(self, conn, frame):
+        # TODO(M4):
+        #   1. Room name must match ROOM_RE -> else ERROR BAD_NAME.
+        #   2. db.create_room(room); db.add_member(room, conn.user)
+        #   3. send a fresh WELCOME {user, rooms} so the client sees the new room.
+        #   (Optional) also send the room's older messages as DELIVER frames.
+        raise NotImplementedError("TODO(M4): Hub._on_join")
+
+    # ---------- helpers ----------
+
+    def _login(self, conn, username):
+        """Mark `conn` as belonging to `username` and list it as online."""
+        conn.user = username
+        with self.lock:
+            self.online.setdefault(username, set()).add(conn)
+
+    def _send_to_user(self, username, frame):
+        # TODO(M1): send `frame` to every connection in self.online.get(username).
+        #   Wrap each conn.send() in try/except: a client that just disconnected
+        #   must not stop delivery to the others (it will sync on reconnect).
+        #   Offline users get nothing now - they get it from HELLO's last_seq sync.
+        raise NotImplementedError("TODO(M1): Hub._send_to_user")
+
+    def _broadcast_presence(self):
+        # TODO(M1): send PRESENCE {users: self.online_users()} to every online
+        #   connection (same try/except rule as _send_to_user).
+        raise NotImplementedError("TODO(M1): Hub._broadcast_presence")
