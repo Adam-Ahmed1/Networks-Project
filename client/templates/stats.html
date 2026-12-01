@@ -1,0 +1,17 @@
+<!doctype html>
+<!-- Server dashboard, opened on the laptop during the demo. Owner: member 3. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Server stats</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+  <main>
+    <h1>Server stats</h1>
+    <pre id="raw">Loading...</pre>
+  </main>
+  <script type="module" src="{{ url_for('static', filename='js/stats.js') }}"></script>
+</body>
+</html>

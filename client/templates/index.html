@@ -1,0 +1,53 @@
+<!doctype html>
+<!-- Chat page shown on the phones. Owner: member 3 (user interface).
+     The element ids are used by static/js/ui.js - keep them in sync. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Networks Chat</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+  <main>
+    <h1>Networks Chat</h1>
+    <p id="status" role="status">Not connected</p>
+
+    <!-- Login / register -->
+    <section id="login-view">
+      <form id="login-form">
+        <label>Username <input name="user" required maxlength="24" pattern="[A-Za-z0-9_\-]+" autocomplete="username"></label>
+        <label>Password <input name="password" type="password" required autocomplete="current-password"></label>
+        <label>Protocol
+          <select name="proto">
+            <option value="json">JSON</option>
+            <option value="text">Custom text</option>
+          </select>
+        </label>
+        <button type="submit" value="login">Log in</button>
+        <button type="submit" value="register">Register</button>
+      </form>
+    </section>
+
+    <!-- Chat -->
+    <section id="chat-view" hidden>
+      <p>Logged in as <strong id="me"></strong></p>
+
+      <form id="join-form">
+        <label>Join room <input name="room" placeholder="#general" maxlength="25"></label>
+        <button type="submit">Join</button>
+      </form>
+
+      <ul id="messages" role="log" aria-label="Messages"></ul>
+
+      <form id="send-form">
+        <label>To <select id="to"></select></label>
+        <label>Message <input name="text" required maxlength="2000" autocomplete="off"></label>
+        <button type="submit">Send</button>
+      </form>
+    </section>
+  </main>
+
+  <script type="module" src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>

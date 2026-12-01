@@ -2,6 +2,16 @@
 
 This module knows nothing about sockets or protocols. It only saves and
 fetches rows. The core calls it; adapters never do.
+
+Owner: member 4 (storage & features).
+
+TODO(M4) - do this first, it blocks everyone:
+    The server handles each client in its own thread, but sqlite3 only lets
+    the thread that opened a connection use it. Open it with
+    sqlite3.connect(path, check_same_thread=False) and guard every method
+    with one threading.Lock, so two threads never use the connection at once.
+TODO(M4) - methods the hub needs that do not exist yet:
+    user_exists(username), room_exists(name), rooms_of(username) -> list of room names.
 """
 import hashlib
 import hmac
