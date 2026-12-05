@@ -1,167 +1,208 @@
-"""SQLite storage for the messaging server.
+"""SQLite storage layer for Networks Chat.
 
-This module knows nothing about sockets or protocols. It only saves and
-fetches rows. The core calls it; adapters never do.
+Owner: M4. Only core/hub.py calls this module; protocols and the UI never do.
 
-Owner: member 4 (storage & features).
+Why one shared connection + one lock: every client has its own server thread,
+and a sqlite3 connection is not safe to use from several threads at once.
+check_same_thread=False lets threads share it, and the RLock makes sure only
+one thread uses it at a time.
 
-TODO(M4) - do this first, it blocks everyone:
-    The server handles each client in its own thread, but sqlite3 only lets
-    the thread that opened a connection use it. Open it with
-    sqlite3.connect(path, check_same_thread=False) and guard every method
-    with one threading.Lock, so two threads never use the connection at once.
-TODO(M4) - methods the hub needs that do not exist yet:
-    user_exists(username), room_exists(name), rooms_of(username) -> list of room names.
+Why seq is AUTOINCREMENT: the contract says seq is made by the server only,
+grows by one per new message and is never reused. AUTOINCREMENT guarantees
+the number is not recycled even if rows are deleted.
 """
+
 import hashlib
 import hmac
 import os
 import sqlite3
-import time
+import threading
 
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS users (
-    username      TEXT PRIMARY KEY,
-    password_hash TEXT NOT NULL,
-    created_at    REAL NOT NULL
-);
+PBKDF2_ITERATIONS = 200_000
 
--- seq is assigned by the server only. AUTOINCREMENT means a number is never reused.
--- id is the sender's UUID. UNIQUE makes the database itself reject duplicates.
--- recipient is a username, or a room name for group chat.
-CREATE TABLE IF NOT EXISTS messages (
-    seq       INTEGER PRIMARY KEY AUTOINCREMENT,
-    id        TEXT NOT NULL UNIQUE,
-    sender    TEXT NOT NULL,
-    recipient TEXT NOT NULL,
-    text      TEXT NOT NULL,
-    ts        REAL NOT NULL,
-    stored_at REAL NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_messages_recipient ON messages(recipient);
-CREATE INDEX IF NOT EXISTS idx_messages_sender    ON messages(sender);
 
-CREATE TABLE IF NOT EXISTS rooms (
-    name TEXT PRIMARY KEY
-);
-
-CREATE TABLE IF NOT EXISTS room_members (
-    room     TEXT NOT NULL REFERENCES rooms(name),
-    username TEXT NOT NULL,
-    PRIMARY KEY (room, username)
-);
-
--- One row per (message, user) once that user has ACKed it.
-CREATE TABLE IF NOT EXISTS deliveries (
-    seq          INTEGER NOT NULL REFERENCES messages(seq),
-    username     TEXT NOT NULL,
-    delivered_at REAL NOT NULL,
-    PRIMARY KEY (seq, username)
-);
-"""
-
-MESSAGE_COLUMNS = "seq, id, sender, recipient, text, ts"
+def _hash_password(password, salt):
+    """Return the PBKDF2-HMAC-SHA256 hash of password with the given salt."""
+    return hashlib.pbkdf2_hmac(
+        "sha256", password.encode("utf-8"), salt, PBKDF2_ITERATIONS
+    )
 
 
 class Database:
-    def __init__(self, path="messages.db"):
-        self.conn = sqlite3.connect(path)
-        self.conn.row_factory = sqlite3.Row
-        self.conn.execute("PRAGMA journal_mode=WAL")
-        self.conn.execute("PRAGMA foreign_keys=ON")
-        self.conn.executescript(SCHEMA)
+    def __init__(self, path):
+        self._lock = threading.RLock()
+        self._conn = sqlite3.connect(path, check_same_thread=False)
+        self._conn.row_factory = sqlite3.Row
+        self._create_tables()
 
-    def close(self):
-        self.conn.close()
-
-    # ---------- messages ----------
-
-    def save_message(self, msg_id, sender, recipient, text, ts):
-        """Store a message. Returns (seq, is_new).
-
-        If msg_id was already stored (a retry), nothing is written and the
-        original seq is returned with is_new=False, so the core can just re-ACK.
-        """
-        with self.conn:
-            cur = self.conn.execute(
-                "INSERT OR IGNORE INTO messages (id, sender, recipient, text, ts, stored_at) "
-                "VALUES (?, ?, ?, ?, ?, ?)",
-                (msg_id, sender, recipient, text, ts, time.time()),
+    def _create_tables(self):
+        with self._lock:
+            self._conn.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS users (
+                    username TEXT PRIMARY KEY,
+                    salt     BLOB NOT NULL,
+                    pw_hash  BLOB NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS messages (
+                    seq       INTEGER PRIMARY KEY AUTOINCREMENT,
+                    id        TEXT NOT NULL UNIQUE,   -- sender-made id: duplicate guard
+                    sender    TEXT NOT NULL,
+                    recipient TEXT NOT NULL,          -- a username or a #room
+                    text      TEXT NOT NULL,
+                    ts        INTEGER NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS rooms (
+                    name TEXT PRIMARY KEY
+                );
+                CREATE TABLE IF NOT EXISTS members (
+                    room     TEXT NOT NULL,
+                    username TEXT NOT NULL,
+                    PRIMARY KEY (room, username)
+                );
+                CREATE TABLE IF NOT EXISTS deliveries (
+                    seq         INTEGER NOT NULL,
+                    username    TEXT NOT NULL,
+                    received_ts INTEGER NOT NULL,
+                    PRIMARY KEY (seq, username)
+                );
+                """
             )
-            if cur.rowcount == 1:
-                return cur.lastrowid, True
-        row = self.conn.execute("SELECT seq FROM messages WHERE id = ?", (msg_id,)).fetchone()
-        return row["seq"], False
+            self._conn.commit()
 
-    def message_exists(self, msg_id):
-        row = self.conn.execute("SELECT 1 FROM messages WHERE id = ?", (msg_id,)).fetchone()
-        return row is not None
+    # ------------------------------------------------------------------ users
 
-    def fetch_after(self, username, last_seq):
-        """Everything after last_seq that involves this user, oldest first.
-
-        Involves = they sent it, it was sent to them, or it went to a room they are in.
-        """
-        rows = self.conn.execute(
-            f"SELECT {MESSAGE_COLUMNS} FROM messages "
-            "WHERE seq > ? AND (sender = ? OR recipient = ? "
-            "     OR recipient IN (SELECT room FROM room_members WHERE username = ?)) "
-            "ORDER BY seq",
-            (last_seq, username, username, username),
-        ).fetchall()
-        return [dict(r) for r in rows]
-
-    def mark_delivered(self, username, seq):
-        """Record that username ACKed seq. Safe to call twice."""
-        with self.conn:
-            self.conn.execute(
-                "INSERT OR IGNORE INTO deliveries (seq, username, delivered_at) VALUES (?, ?, ?)",
-                (seq, username, time.time()),
-            )
-
-    # ---------- rooms (group chat) ----------
-
-    def create_room(self, name):
-        with self.conn:
-            self.conn.execute("INSERT OR IGNORE INTO rooms (name) VALUES (?)", (name,))
-
-    def add_member(self, room, username):
-        with self.conn:
-            self.conn.execute(
-                "INSERT OR IGNORE INTO room_members (room, username) VALUES (?, ?)",
-                (room, username),
-            )
-
-    def recipients_of(self, recipient):
-        """Usernames a message to `recipient` must reach: the room's members, or just that user."""
-        is_room = self.conn.execute("SELECT 1 FROM rooms WHERE name = ?", (recipient,)).fetchone()
-        if not is_room:
-            return [recipient]
-        rows = self.conn.execute(
-            "SELECT username FROM room_members WHERE room = ?", (recipient,)
-        ).fetchall()
-        return [r["username"] for r in rows]
-
-    # ---------- users (registration) ----------
+    def user_exists(self, username):
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT 1 FROM users WHERE username = ?", (username,)
+            ).fetchone()
+            return row is not None
 
     def create_user(self, username, password):
-        """Returns True if created, False if the username is taken."""
+        """Create an account. Returns False if the name is already taken."""
         salt = os.urandom(16)
-        digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 100_000)
-        stored = salt.hex() + ":" + digest.hex()
-        with self.conn:
-            cur = self.conn.execute(
-                "INSERT OR IGNORE INTO users (username, password_hash, created_at) VALUES (?, ?, ?)",
-                (username, stored, time.time()),
+        pw_hash = _hash_password(password, salt)
+        with self._lock:
+            cur = self._conn.execute(
+                "INSERT OR IGNORE INTO users (username, salt, pw_hash) VALUES (?, ?, ?)",
+                (username, salt, pw_hash),
             )
-        return cur.rowcount == 1
+            self._conn.commit()
+            return cur.rowcount == 1
 
-    def check_user(self, username, password):
-        row = self.conn.execute(
-            "SELECT password_hash FROM users WHERE username = ?", (username,)
-        ).fetchone()
+    def verify_user(self, username, password):
+        """True only if the user exists and the password matches."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT salt, pw_hash FROM users WHERE username = ?", (username,)
+            ).fetchone()
         if row is None:
             return False
-        salt_hex, digest_hex = row["password_hash"].split(":")
-        digest = hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt_hex), 100_000)
-        return hmac.compare_digest(digest.hex(), digest_hex)
+        # compare_digest avoids leaking information through timing differences
+        return hmac.compare_digest(_hash_password(password, row["salt"]), row["pw_hash"])
+
+    # ------------------------------------------------------------------ rooms
+
+    def room_exists(self, room):
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT 1 FROM rooms WHERE name = ?", (room,)
+            ).fetchone()
+            return row is not None
+
+    def join_room(self, room, username):
+        """Create the room if new and add the user. Returns True if the room was created."""
+        with self._lock:
+            created = self._conn.execute(
+                "INSERT OR IGNORE INTO rooms (name) VALUES (?)", (room,)
+            ).rowcount == 1
+            self._conn.execute(
+                "INSERT OR IGNORE INTO members (room, username) VALUES (?, ?)",
+                (room, username),
+            )
+            self._conn.commit()
+            return created
+
+    def rooms_of(self, username):
+        """Sorted list of the rooms this user belongs to (sent in WELCOME)."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT room FROM members WHERE username = ? ORDER BY room", (username,)
+            ).fetchall()
+            return [r["room"] for r in rows]
+
+    def recipients_of(self, to):
+        """Who should receive a message addressed to `to`.
+
+        A room gives all its members; a username gives just that user.
+        The hub adds the sender's own connections separately.
+        """
+        if to.startswith("#"):
+            with self._lock:
+                rows = self._conn.execute(
+                    "SELECT username FROM members WHERE room = ?", (to,)
+                ).fetchall()
+                return [r["username"] for r in rows]
+        return [to]
+
+    # --------------------------------------------------------------- messages
+
+    def save_message(self, msg_id, sender, to, text, ts):
+        """Store a message. Returns (seq, is_new).
+
+        A resend carries the same id: the UNIQUE column rejects it, so we look
+        up the existing seq and return is_new=False. The hub then re-ACKs
+        without delivering again, which is what prevents duplicates.
+        """
+        with self._lock:
+            cur = self._conn.execute(
+                "INSERT OR IGNORE INTO messages (id, sender, recipient, text, ts) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (msg_id, sender, to, text, ts),
+            )
+            self._conn.commit()
+            if cur.rowcount == 1:
+                return cur.lastrowid, True
+            row = self._conn.execute(
+                "SELECT seq FROM messages WHERE id = ?", (msg_id,)
+            ).fetchone()
+            return row["seq"], False
+
+    def fetch_after(self, username, last_seq):
+        """Every message with seq > last_seq that this user sent, received,
+        or that went to one of their rooms, oldest first.
+
+        With last_seq=0 on a new device this returns the full history.
+        """
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT seq, id, sender, recipient, text, ts
+                FROM messages
+                WHERE seq > ?
+                  AND (sender = ? OR recipient = ?
+                       OR recipient IN (SELECT room FROM members WHERE username = ?))
+                ORDER BY seq
+                """,
+                (last_seq, username, username, username),
+            ).fetchall()
+        # Keys match the DELIVER frame fields (from/to), not the column names.
+        return [
+            {"seq": r["seq"], "id": r["id"], "from": r["sender"],
+             "to": r["recipient"], "text": r["text"], "ts": r["ts"]}
+            for r in rows
+        ]
+
+    def record_delivery(self, seq, username, received_ts):
+        """Remember that `username` confirmed seq (RECEIVED frame)."""
+        with self._lock:
+            self._conn.execute(
+                "INSERT OR IGNORE INTO deliveries (seq, username, received_ts) VALUES (?, ?, ?)",
+                (seq, username, received_ts),
+            )
+            self._conn.commit()
+
+    def close(self):
+        with self._lock:
+            self._conn.close()
