@@ -17,6 +17,7 @@ import hmac
 import os
 import sqlite3
 import threading
+import time
 
 PBKDF2_ITERATIONS = 200_000
 
@@ -102,6 +103,10 @@ class Database:
         # compare_digest avoids leaking information through timing differences
         return hmac.compare_digest(_hash_password(password, row["salt"]), row["pw_hash"])
 
+    def check_user(self, username, password):
+        """Name used by hub._on_hello (M1). Same as verify_user."""
+        return self.verify_user(username, password)
+
     # ------------------------------------------------------------------ rooms
 
     def room_exists(self, room):
@@ -111,18 +116,20 @@ class Database:
             ).fetchone()
             return row is not None
 
-    def join_room(self, room, username):
-        """Create the room if new and add the user. Returns True if the room was created."""
+    def create_room(self, room):
+        """Create the room if it does not exist yet (safe to call twice)."""
         with self._lock:
-            created = self._conn.execute(
-                "INSERT OR IGNORE INTO rooms (name) VALUES (?)", (room,)
-            ).rowcount == 1
+            self._conn.execute("INSERT OR IGNORE INTO rooms (name) VALUES (?)", (room,))
+            self._conn.commit()
+
+    def add_member(self, room, username):
+        """Add the user to the room (adding twice does nothing)."""
+        with self._lock:
             self._conn.execute(
                 "INSERT OR IGNORE INTO members (room, username) VALUES (?, ?)",
                 (room, username),
             )
             self._conn.commit()
-            return created
 
     def rooms_of(self, username):
         """Sorted list of the rooms this user belongs to (sent in WELCOME)."""
@@ -202,6 +209,10 @@ class Database:
                 (seq, username, received_ts),
             )
             self._conn.commit()
+
+    def mark_delivered(self, username, seq):
+        """Name used by hub._on_received (M1). Argument order is (user, seq)."""
+        self.record_delivery(seq, username, int(time.time() * 1000))
 
     def close(self):
         with self._lock:
