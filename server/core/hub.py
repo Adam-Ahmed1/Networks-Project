@@ -13,8 +13,9 @@ must happen in order (save + deliver), runs while holding self.lock.
 """
 import logging
 import threading
+import time
 
-from server.core.frame import ErrorCode, Frame, FrameType  # noqa: F401  (Frame used once implemented)
+from server.core.frame import ErrorCode, Frame, FrameType, ROOM_RE, is_valid_username  # noqa: F401  (Frame used once implemented)
 
 log = logging.getLogger(__name__)
 
@@ -28,6 +29,7 @@ class Hub:
         # username -> set of open Connections. One user can be online from
         # several devices/tabs at once, which is why it is a set.
         self.online = {}
+        self._deliver_sent = {}
         self._handlers = {
             FrameType.REGISTER: self._on_register,
             FrameType.HELLO: self._on_hello,
@@ -77,12 +79,35 @@ class Hub:
     # ---------- frame handlers ----------
 
     def _on_register(self, conn, frame):
-        # TODO(M4):
-        #   1. Check frame["user"] with is_valid_username() -> else ERROR BAD_NAME.
-        #   2. self.db.create_user(user, password); False -> ERROR USER_EXISTS.
-        #   3. self._login(conn, user), then send WELCOME {user, rooms: []}
-        #      and call self._broadcast_presence().
-        raise NotImplementedError("TODO(M4): Hub._on_register")
+        """REGISTER {user, password}: create the account, log in, send WELCOME.
+
+        Why no self.lock here: db.create_user is already atomic (the username is
+        a PRIMARY KEY, so two people registering the same name at the same moment
+        cannot both succeed). _login and _broadcast_presence take the hub lock
+        themselves where they need it.
+        """
+        if conn.user is not None:
+            # handle() lets REGISTER through before login; a logged-in socket must not re-register.
+            conn.send_error(ErrorCode.BAD_FRAME, "already logged in")
+            return
+
+        user = frame["user"]
+        password = frame["password"]
+
+        if not is_valid_username(user):
+            conn.send_error(ErrorCode.BAD_NAME, "invalid username")
+            return
+        if not password:
+            conn.send_error(ErrorCode.BAD_FRAME, "password required")
+            return
+        if not self.db.create_user(user, password):
+            conn.send_error(ErrorCode.USER_EXISTS, "username already taken")
+            return
+
+        # A new account has no rooms and no history yet.
+        self._login(conn, user)
+        self._send_welcome(conn, [])
+        self._broadcast_presence()
 
     def _on_hello(self, conn, frame):
         # TODO(M1) (password check uses member 4's db.check_user):
@@ -113,12 +138,21 @@ class Hub:
         raise NotImplementedError("TODO(M1): Hub._on_received")
 
     def _on_join(self, conn, frame):
-        # TODO(M4):
-        #   1. Room name must match ROOM_RE -> else ERROR BAD_NAME.
-        #   2. db.create_room(room); db.add_member(room, conn.user)
-        #   3. send a fresh WELCOME {user, rooms} so the client sees the new room.
-        #   (Optional) also send the room's older messages as DELIVER frames.
-        raise NotImplementedError("TODO(M4): Hub._on_join")
+        """JOIN {room}: create the room if new, add the user, reply with a fresh WELCOME.
+
+        handle() has already checked that the user is logged in, so conn.user is set.
+        """
+        room = frame["room"]
+        if not ROOM_RE.fullmatch(room):
+            conn.send_error(ErrorCode.BAD_NAME, "invalid room name")
+            return
+
+        # Both calls are INSERT OR IGNORE in the database, so joining twice is harmless.
+        self.db.create_room(room)
+        self.db.add_member(room, conn.user)
+
+        # The new room list tells the phone to show the room as a conversation.
+        self._send_welcome(conn, self.db.rooms_of(conn.user))
 
     # ---------- helpers ----------
 
@@ -139,3 +173,23 @@ class Hub:
         # TODO(M1): send PRESENCE {users: self.online_users()} to every online
         #   connection (same try/except rule as _send_to_user).
         raise NotImplementedError("TODO(M1): Hub._broadcast_presence")
+
+    def _send_welcome(self, conn, rooms):
+        """Send WELCOME {user, rooms} to this connection."""
+        conn.send(Frame(FrameType.WELCOME, {"user": conn.user, "rooms": rooms}))
+
+
+    def _note_deliver_sent(self, seq, username):
+        """Remember when a DELIVER went out. M1 calls this from _send_to_user."""
+        with self.lock:
+            if len(self._deliver_sent) > 5000:
+                # Offline users never answer; clear so the dict cannot grow forever.
+                self._deliver_sent.clear()
+            self._deliver_sent[(seq, username)] = time.monotonic()
+
+    def _note_received(self, seq, username):
+        """A RECEIVED came back: report the round trip. M1 calls this from _on_received."""
+        with self.lock:
+            sent = self._deliver_sent.pop((seq, username), None)
+        if sent is not None:
+            self.stats.record_relay((time.monotonic() - sent) * 1000)
