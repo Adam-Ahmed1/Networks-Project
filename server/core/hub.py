@@ -163,16 +163,34 @@ class Hub:
             self.online.setdefault(username, set()).add(conn)
 
     def _send_to_user(self, username, frame):
-        # TODO(M1): send `frame` to every connection in self.online.get(username).
-        #   Wrap each conn.send() in try/except: a client that just disconnected
-        #   must not stop delivery to the others (it will sync on reconnect).
-        #   Offline users get nothing now - they get it from HELLO's last_seq sync.
-        raise NotImplementedError("TODO(M1): Hub._send_to_user")
+        """Send `frame` to every open connection of `username` (all their devices).
+
+        An offline user gets nothing here, and that is not a loss: the message is
+        already in the database, and HELLO's last_seq sync sends it on reconnect.
+        """
+        # Copy the set while holding the lock: another client's thread may log a
+        # device in or out while we loop, and a set must not change mid-loop.
+        with self.lock:
+            conns = list(self.online.get(username, ()))
+
+        for conn in conns:
+            if frame.type == FrameType.DELIVER:
+                # Noted before sending, so a fast RECEIVED can never arrive first.
+                self._note_deliver_sent(frame["seq"], username)
+            try:
+                conn.send(frame)
+            except Exception as error:
+                # This socket is closing (tab closed, Wi-Fi gone). Catch everything,
+                # not only ConnectionClosed, because one dead client must never stop
+                # delivery to the others. Its own thread calls detach() to clean up.
+                log.info("could not send %s to %r: %s", frame.type, conn, error)
 
     def _broadcast_presence(self):
-        # TODO(M1): send PRESENCE {users: self.online_users()} to every online
-        #   connection (same try/except rule as _send_to_user).
-        raise NotImplementedError("TODO(M1): Hub._broadcast_presence")
+        """Tell every online device who is online now. Called when someone comes or goes."""
+        users = self.online_users()   # one snapshot, so every device gets the same list
+        frame = Frame(FrameType.PRESENCE, {"users": users})
+        for username in users:
+            self._send_to_user(username, frame)
 
     def _send_welcome(self, conn, rooms):
         """Send WELCOME {user, rooms} to this connection."""
