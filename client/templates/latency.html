@@ -1,0 +1,60 @@
+<!doctype html>
+<!-- Latency test page for the report, opened on a phone. Owner: member 1.
+     The logic is in static/js/latency.js. Not linked from the chat on purpose:
+     it is a measuring tool, not part of the app. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Latency test</title>
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='img/logo.svg') }}">
+  <style>
+    :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+    body { max-width: 760px; margin: 0 auto; padding: 16px; }
+    h1 { font-size: 20px; margin: 0 0 4px; }
+    p { margin: 0 0 16px; opacity: .75; font-size: 14px; }
+    form { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    label { display: grid; gap: 4px; font-size: 13px; }
+    input, select, button { font: inherit; padding: 10px; border-radius: 8px; border: 1px solid #8886; }
+    button { background: #1E5BC6; color: #fff; border: 0; }
+    button:disabled { opacity: .5; }
+    .full { grid-column: 1 / -1; }
+    #log { margin-top: 16px; font: 13px/1.5 ui-monospace, monospace; white-space: pre-wrap; }
+    table { width: 100%; border-collapse: collapse; margin-top: 16px; font-size: 13px; }
+    th, td { padding: 6px 4px; border-bottom: 1px solid #8884; text-align: right; }
+    th:nth-child(-n+2), td:nth-child(-n+2) { text-align: left; }
+    .scroll { overflow-x: auto; }
+  </style>
+</head>
+<body>
+  <h1>Latency test</h1>
+  <p>Run this on a phone over the demo Wi-Fi. It sends messages to a test account on this device and times each one with the phone's own clock.</p>
+
+  <form id="form">
+    <label>Device name <input name="device" value="phoneA" required></label>
+    <label>Run label <input name="label" value="near" required></label>
+    <label>Messages per protocol <input name="count" type="number" min="10" max="200" value="30"></label>
+    <label>Protocol
+      <select name="protocols">
+        <option value="both">Both (JSON, then text)</option>
+        <option value="json">JSON only</option>
+        <option value="text">Custom text only</option>
+      </select>
+    </label>
+    <button id="run" class="full" type="submit">Run test</button>
+    <button id="save" class="full" type="button" disabled>Save to laptop (docs/results)</button>
+  </form>
+
+  <div id="summary" class="scroll" hidden>
+    <table>
+      <thead>
+        <tr><th>Protocol</th><th>Measure</th><th>SEND size</th><th>n</th><th>lost</th><th>avg ms</th><th>median</th><th>p95</th><th>min</th><th>max</th></tr>
+      </thead>
+      <tbody id="summary-body"></tbody>
+    </table>
+  </div>
+  <div id="log"></div>
+
+  <script type="module" src="{{ url_for('static', filename='js/latency.js') }}"></script>
+</body>
+</html>
