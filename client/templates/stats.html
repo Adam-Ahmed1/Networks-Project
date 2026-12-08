@@ -1,17 +1,75 @@
 <!doctype html>
-<!-- Server dashboard, opened on the laptop during the demo. Owner: member 3. -->
+<!-- Server dashboard, opened on the laptop during the demo. Owner: member 3.
+     The ids below are filled by static/js/stats.js, which polls /api/stats every second. -->
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Server stats</title>
+  <meta name="theme-color" content="#1E5BC6">
+  <title>𝓔𝓻8𝔂 · Server stats</title>
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='img/logo.svg') }}">
+  <script>
+    try {
+      const saved = JSON.parse(localStorage.getItem("er8y:settings") || "{}");
+      if (saved.theme === "light" || saved.theme === "dark") document.documentElement.dataset.theme = saved.theme;
+    } catch (e) { /* storage blocked: follow the system theme */ }
+  </script>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
-<body>
-  <main>
-    <h1>Server stats</h1>
-    <pre id="raw">Loading...</pre>
+<body class="stats">
+  <svg class="sprite" aria-hidden="true" focusable="false">
+    <defs>
+      <symbol id="i-logo" viewBox="0 0 24 24"><path d="M8 9V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-1v3l-3-3h-1"/><path d="M3 11a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H8l-3.5 3.2V19H5a2 2 0 0 1-2-2z"/></symbol>
+    </defs>
+  </svg>
+
+  <header class="bar">
+    <svg class="ic logo"><use href="#i-logo"/></svg>
+    <div class="title">
+      <span class="brand name" role="img" aria-label="Er8y">𝓔𝓻8𝔂</span>
+      <span class="sub">Server stats</span>
+    </div>
+    <span id="live" class="live" role="status">Connecting…</span>
+  </header>
+
+  <main id="dash" class="dash">
+    <section class="cards" aria-label="Live numbers">
+      <div class="card"><div class="label">Active connections</div><div class="value"><span id="v-conns">–</span></div><div class="note" id="n-conns"></div></div>
+      <div class="card"><div class="label">Messages per second</div><div class="value"><span id="v-msgs">–</span></div><div class="note" id="n-msgs"></div></div>
+      <div class="card"><div class="label">Received by server</div><div class="value"><span id="v-in">–</span><span class="unit" id="u-in">B/s</span></div><div class="note">bytes in per second</div></div>
+      <div class="card"><div class="label">Sent by server</div><div class="value"><span id="v-out">–</span><span class="unit" id="u-out">B/s</span></div><div class="note">bytes out per second</div></div>
+      <div class="card"><div class="label">Average relay time</div><div class="value"><span id="v-relay">–</span><span class="unit">ms</span></div><div class="note">DELIVER until RECEIVED</div></div>
+      <div class="card"><div class="label">Uptime</div><div class="value"><span id="v-up">–</span></div><div class="note" id="n-up"></div></div>
+    </section>
+
+    <section class="wide">
+      <div class="card">
+        <div class="label">Messages per second, last minute</div>
+        <svg id="spark-msgs" class="spark" viewBox="0 0 120 40" preserveAspectRatio="none" role="img" aria-label="Messages per second, last minute"><path class="area"/><path class="line"/></svg>
+      </div>
+      <div class="card">
+        <div class="label">Active connections, last minute</div>
+        <svg id="spark-conns" class="spark" viewBox="0 0 120 40" preserveAspectRatio="none" role="img" aria-label="Active connections, last minute"><path class="area"/><path class="line"/></svg>
+      </div>
+    </section>
+
+    <section class="wide">
+      <div class="card">
+        <div class="label">Online users</div>
+        <div id="users" class="chips"></div>
+      </div>
+      <div class="card">
+        <div class="label">By protocol</div>
+        <table class="ptable">
+          <thead><tr><th>Protocol</th><th>Connections</th><th>Bytes in</th><th>Bytes out</th><th>Share</th></tr></thead>
+          <tbody id="protocols"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <p id="updated" class="hint"></p>
   </main>
+
   <script type="module" src="{{ url_for('static', filename='js/stats.js') }}"></script>
 </body>
 </html>
