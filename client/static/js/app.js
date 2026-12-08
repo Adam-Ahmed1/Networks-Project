@@ -16,13 +16,21 @@ let connection = null;
 let rooms = [];
 let onlineUsers = [];
 let needsRegister = false;   // true until the server WELCOMEs a new account
+let welcomed = false;        // true after the first WELCOME of this login
+
+// These errors mean the login itself failed. Retrying with the same name and
+// password would fail again forever, so the connection stops instead.
+const LOGIN_ERRORS = new Set(["AUTH_FAILED", "USER_EXISTS", "BAD_NAME"]);
 
 ui.showLogin();
 
 ui.onLogin((user, password, protocolName, isRegister) => {
+  connection?.stop();   // a retry after a failed login: drop the old attempt
   me = user;
   needsRegister = isRegister;
+  welcomed = false;
   connection = new Connection(getProtocol(protocolName), {
+    user,
     onFrame: handleFrame,
     onStatus: (status) => ui.setStatus(`${status} (${protocolName})`),
     // First connect may be REGISTER; every reconnect after that is a HELLO.
@@ -46,6 +54,7 @@ function handleFrame(frame) {
   switch (frame.type) {
     case FrameType.WELCOME:
       needsRegister = false;
+      welcomed = true;
       rooms = frame.rooms;
       ui.showChat(frame.user);
       ui.setConversations(onlineUsers, rooms, me);
@@ -64,6 +73,11 @@ function handleFrame(frame) {
       connection.send({ type: FrameType.RECEIVED, seq: frame.seq });
       break;
     case FrameType.ERROR:
+      // AUTH_FAILED can only answer HELLO. USER_EXISTS and BAD_NAME are login
+      // errors only before WELCOME; later, BAD_NAME means a bad room name in JOIN.
+      if (frame.code === "AUTH_FAILED" || (!welcomed && LOGIN_ERRORS.has(frame.code))) {
+        connection.stop();
+      }
       ui.setStatus(`Error ${frame.code}: ${frame.text}`);
       break;
     default:
