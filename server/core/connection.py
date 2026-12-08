@@ -38,5 +38,16 @@ class Connection:
     def send_error(self, code, text):
         self.send(Frame(FrameType.ERROR, {"code": code, "text": text}))
 
+    def close(self):
+        """Close the socket from the server side (e.g. after a wrong password).
+
+        This client's receive loop in app.py then ends, and its `finally`
+        calls hub.detach() as for any other disconnect.
+        """
+        try:
+            self.ws.close()
+        except Exception:
+            pass  # already closed: nothing left to do
+
     def __repr__(self):
         return f"<Connection #{self.id} user={self.user} proto={self.protocol.name}>"
