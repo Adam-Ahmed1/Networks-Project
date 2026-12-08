@@ -1,52 +1,179 @@
 <!doctype html>
-<!-- Chat page shown on the phones. Owner: member 3 (user interface).
-     The element ids are used by static/js/ui.js - keep them in sync. -->
+<!-- Chat page for phones and laptops. Owner: member 3 (user interface).
+     The ids below are used by static/js/ui.js - keep them in sync.
+     Icons are an inline SVG sprite (no internet needed on the demo hotspot). -->
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Networks Chat</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#1E5BC6">
+  <title>𝓔𝓻8𝔂</title>
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='img/logo.svg') }}">
+  <script>
+    /* Apply the saved theme before the first paint, so the page does not flash. */
+    try {
+      const saved = JSON.parse(localStorage.getItem("er8y:settings") || "{}");
+      if (saved.theme === "light" || saved.theme === "dark") document.documentElement.dataset.theme = saved.theme;
+    } catch (e) { /* storage blocked: follow the system theme */ }
+  </script>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
 <body>
-  <main>
-    <h1>Networks Chat</h1>
-    <p id="status" role="status">Not connected</p>
+  <svg class="sprite" aria-hidden="true" focusable="false">
+    <defs>
+      <symbol id="i-logo" viewBox="0 0 24 24"><path d="M8 9V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-1v3l-3-3h-1"/><path d="M3 11a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H8l-3.5 3.2V19H5a2 2 0 0 1-2-2z"/></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></symbol>
+      <symbol id="i-more" viewBox="0 0 24 24"><circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/></symbol>
+      <symbol id="i-back" viewBox="0 0 24 24"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></symbol>
+      <symbol id="i-send" viewBox="0 0 24 24"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></symbol>
+      <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></symbol>
+      <symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></symbol>
+      <symbol id="i-bell-off" viewBox="0 0 24 24"><path d="M13.73 21a2 2 0 0 1-3.46 0"/><path d="M18.63 13A17.89 17.89 0 0 1 18 8"/><path d="M6.26 6.26A5.86 5.86 0 0 0 6 8c0 7-3 9-3 9h14"/><path d="M18 8a6 6 0 0 0-9.33-5"/><line x1="1" y1="1" x2="23" y2="23"/></symbol>
+      <symbol id="i-trash" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></symbol>
+      <symbol id="i-x" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></symbol>
+      <symbol id="i-user" viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></symbol>
+      <symbol id="i-users" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+      <symbol id="i-chat" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
+      <symbol id="i-chat-plus" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><line x1="12" y1="7.5" x2="12" y2="12.5"/><line x1="9.5" y1="10" x2="14.5" y2="10"/></symbol>
+      <symbol id="i-logout" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></symbol>
+      <symbol id="i-sliders" viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></symbol>
+      <symbol id="i-eye" viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></symbol>
+      <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></symbol>
+    </defs>
+  </svg>
 
-    <!-- Login / register -->
-    <section id="login-view">
-      <form id="login-form">
-        <label>Username <input name="user" required maxlength="24" pattern="[A-Za-z0-9_\-]+" autocomplete="username"></label>
-        <label>Password <input name="password" type="password" required autocomplete="current-password"></label>
-        <label>Protocol
-          <select name="proto">
-            <option value="json">JSON</option>
-            <option value="text">Custom text</option>
-          </select>
+  <!-- ===== Login / register ===== -->
+  <section id="login-view" class="login">
+    <div class="login-card">
+      <div class="login-head">
+        <div class="brandline">
+          <svg class="ic logo-lg"><use href="#i-logo"/></svg>
+          <h1 class="brand" role="img" aria-label="Er8y">𝓔𝓻8𝔂</h1>
+        </div>
+        <p class="muted">Log in or create an account</p>
+      </div>
+      <form id="login-form" class="login-form">
+        <label class="field"><span>Username</span>
+          <input name="user" required maxlength="24" pattern="[A-Za-z0-9_\-]+" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false">
         </label>
-        <button type="submit" value="login">Log in</button>
-        <button type="submit" value="register">Register</button>
+        <label class="field"><span>Password</span>
+          <span class="pw">
+            <input name="password" type="password" required autocomplete="current-password">
+            <button id="pw-toggle" class="pw-toggle" type="button" aria-label="Show password" aria-pressed="false"><svg class="ic"><use href="#i-eye"/></svg></button>
+          </span>
+        </label>
+        <div class="proto" role="radiogroup" aria-labelledby="proto-label">
+          <span id="proto-label" class="proto-label">Protocol</span>
+          <label class="opt"><input type="radio" name="proto" value="json" checked>
+            <span class="opt-body"><b>JSON</b><small>Readable, larger frames</small></span></label>
+          <label class="opt"><input type="radio" name="proto" value="text">
+            <span class="opt-body"><b>Custom text</b><small>Compact header and body</small></span></label>
+        </div>
+        <p id="login-error" class="error" role="alert" hidden></p>
+        <button type="submit" value="login" class="btn primary">Log in</button>
+        <button type="submit" value="register" class="btn ghost">Create account</button>
+        <p id="login-status" class="hint" role="status"></p>
       </form>
-    </section>
+    </div>
+  </section>
 
-    <!-- Chat -->
-    <section id="chat-view" hidden>
-      <p>Logged in as <strong id="me"></strong></p>
+  <!-- ===== Chat: list pane + conversation pane (two columns on laptops) ===== -->
+  <div id="chat-view" class="shell" hidden>
 
-      <form id="join-form">
-        <label>Join room <input name="room" placeholder="#general" maxlength="25"></label>
-        <button type="submit">Join</button>
-      </form>
+    <aside class="pane list-pane" aria-label="Chats">
+      <header class="bar">
+        <svg class="ic logo"><use href="#i-logo"/></svg>
+        <div class="title">
+          <span class="brand name" role="img" aria-label="Er8y">𝓔𝓻8𝔂</span>
+          <span id="status" class="sub" role="status">offline</span>
+        </div>
+        <button id="btn-list-search" class="icon-btn" type="button" aria-label="Search chats"><svg class="ic"><use href="#i-search"/></svg></button>
+        <button id="btn-menu" class="icon-btn" type="button" aria-label="Menu" aria-haspopup="true"><svg class="ic"><use href="#i-more"/></svg></button>
+        <div id="menu" class="menu" hidden>
+          <button type="button" data-act="profile"><svg class="ic"><use href="#i-sliders"/></svg>Profile and settings</button>
+          <button type="button" data-act="logout"><svg class="ic"><use href="#i-logout"/></svg>Log out</button>
+        </div>
+      </header>
+      <div id="list-search" class="searchbar" hidden>
+        <svg class="ic"><use href="#i-search"/></svg>
+        <input id="list-search-input" type="search" placeholder="Search chats" autocomplete="off" aria-label="Search chats">
+        <button id="list-search-close" class="icon-btn" type="button" aria-label="Close search"><svg class="ic"><use href="#i-x"/></svg></button>
+      </div>
+      <div class="netbanner banner" hidden></div>
+      <div id="strip" class="strip" aria-label="Online now"></div>
+      <div id="conv-list" class="conv-list"></div>
+      <button id="fab" class="fab" type="button" aria-label="New chat"><svg class="ic"><use href="#i-chat-plus"/></svg></button>
+      <nav id="tabs" class="tabs" role="tablist" aria-label="Show">
+        <button class="tab on" role="tab" data-tab="all" aria-selected="true" type="button"><span class="tab-ic"><svg class="ic"><use href="#i-chat"/></svg><span class="tbadge" hidden></span></span>All</button>
+        <button class="tab" role="tab" data-tab="people" aria-selected="false" type="button"><span class="tab-ic"><svg class="ic"><use href="#i-user"/></svg><span class="tbadge" hidden></span></span>People</button>
+        <button class="tab" role="tab" data-tab="rooms" aria-selected="false" type="button"><span class="tab-ic"><svg class="ic"><use href="#i-users"/></svg><span class="tbadge" hidden></span></span>Rooms</button>
+      </nav>
+    </aside>
 
-      <ul id="messages" role="log" aria-label="Messages"></ul>
+    <!-- Drag to resize the chat list (laptops only), like WhatsApp Web. -->
+    <div id="resizer" class="resizer" role="separator" aria-orientation="vertical" aria-label="Resize chat list" aria-valuemin="280" aria-valuemax="560" tabindex="0"></div>
 
-      <form id="send-form">
-        <label>To <select id="to"></select></label>
-        <label>Message <input name="text" required maxlength="2000" autocomplete="off"></label>
-        <button type="submit">Send</button>
-      </form>
-    </section>
-  </main>
+    <main class="pane chat-pane">
+      <div id="empty" class="empty">
+        <svg class="ic logo-lg"><use href="#i-logo"/></svg>
+        <p>Select a chat to start messaging</p>
+      </div>
+
+      <section id="conv" class="conv" hidden>
+        <header class="bar">
+          <button id="btn-back" class="icon-btn back" type="button" aria-label="Back to chats"><svg class="ic"><use href="#i-back"/></svg></button>
+          <button id="peer" class="peer" type="button" aria-label="Open profile">
+            <span id="peer-av"></span>
+            <span class="peer-t"><b id="peer-name"></b><small id="peer-sub"></small></span>
+          </button>
+          <button id="btn-msg-search" class="icon-btn" type="button" aria-label="Search in this chat"><svg class="ic"><use href="#i-search"/></svg></button>
+        </header>
+        <div id="msg-search" class="searchbar" hidden>
+          <svg class="ic"><use href="#i-search"/></svg>
+          <input id="msg-search-input" type="search" placeholder="Search in this chat" autocomplete="off" aria-label="Search in this chat">
+          <button id="msg-search-close" class="icon-btn" type="button" aria-label="Close search"><svg class="ic"><use href="#i-x"/></svg></button>
+        </div>
+        <div class="netbanner banner" hidden></div>
+        <div id="messages" class="messages" role="log" aria-label="Messages"></div>
+        <form id="send-form" class="composer">
+          <textarea id="text" name="text" rows="1" maxlength="2000" autocomplete="off" aria-label="Message"></textarea>
+          <button class="send" type="submit" aria-label="Send"><svg class="ic"><use href="#i-send"/></svg></button>
+        </form>
+      </section>
+
+      <aside id="profile" class="profile" hidden>
+        <header class="bar">
+          <button id="profile-back" class="icon-btn" type="button" aria-label="Close"><svg class="ic"><use href="#i-back"/></svg></button>
+          <span id="profile-title" class="title">Profile</span>
+        </header>
+        <div id="profile-body" class="profile-body"></div>
+      </aside>
+    </main>
+
+    <!-- New chat: join a room or start a chat with someone online -->
+    <div id="sheet" class="sheet" hidden>
+      <div class="sheet-card" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+        <div class="sheet-head">
+          <h2 id="sheet-title">New chat</h2>
+          <button id="sheet-close" class="icon-btn plain" type="button" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button>
+        </div>
+        <form id="join-form" class="join">
+          <label class="field"><span>Join or create a room</span>
+            <input name="room" placeholder="#general" maxlength="25" autocomplete="off" autocapitalize="none" spellcheck="false">
+          </label>
+          <p id="join-error" class="error" role="alert" hidden></p>
+          <button type="submit" class="btn primary">Join room</button>
+        </form>
+        <div>
+          <p class="sect">Chat with someone online</p>
+          <div id="sheet-users"></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="toast" class="toast" role="status" hidden></div>
+  </div>
 
   <script type="module" src="{{ url_for('static', filename='js/app.js') }}"></script>
 </body>
