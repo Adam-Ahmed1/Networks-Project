@@ -33,6 +33,8 @@ app = Flask(
     template_folder=str(CLIENT_DIR / "templates"),
     static_folder=str(CLIENT_DIR / "static"),
 )
+# Keepalive: detect phones that vanished without closing the socket (see config.py).
+app.config["SOCK_SERVER_OPTIONS"] = {"ping_interval": config.PING_INTERVAL_SECONDS}
 sock = Sock(app)
 
 stats = Stats()

@@ -15,7 +15,7 @@ import logging
 import threading
 import time
 
-from server.core.frame import ErrorCode, Frame, FrameType, ROOM_RE, is_valid_username  # noqa: F401  (Frame used once implemented)
+from server.core.frame import ErrorCode, Frame, FrameType, ROOM_RE, is_valid_username
 
 log = logging.getLogger(__name__)
 
@@ -110,32 +110,83 @@ class Hub:
         self._broadcast_presence()
 
     def _on_hello(self, conn, frame):
-        # TODO(M1) (password check uses member 4's db.check_user):
-        #   1. db.check_user(user, password) False -> ERROR AUTH_FAILED, then close.
-        #   2. self._login(conn, user)
-        #   3. send WELCOME {user, rooms: <rooms the user is in, db method by M4>}
-        #   4. for each row in db.fetch_after(user, frame["last_seq"]):
-        #          conn.send(DELIVER frame built from the row)   <- offline sync
-        #   5. self._broadcast_presence()
-        raise NotImplementedError("TODO(M1): Hub._on_hello")
+        """HELLO {user, password, last_seq}: log in, then send what this device missed.
+
+        The phone sends HELLO on its first connect and again after every
+        reconnect, so this is also where offline sync happens.
+        """
+        if conn.user is not None:
+            conn.send_error(ErrorCode.BAD_FRAME, "already logged in")
+            return
+
+        user = frame["user"]
+        if not self.db.check_user(user, frame["password"]):
+            # Same answer for "no such user" and "wrong password", so the error
+            # does not tell a stranger which usernames exist.
+            conn.send_error(ErrorCode.AUTH_FAILED, "wrong username or password")
+            conn.close()
+            return
+
+        # Hold the lock from login until the last missed message is sent.
+        # _on_send holds the same lock from save to deliver, so each message
+        # lands in exactly one of two places: saved before this block -> sent
+        # below by fetch_after; saved after -> delivered live, because this
+        # connection is already online. Never both (duplicate), never neither (loss).
+        with self.lock:
+            self._login(conn, user)
+            self._send_welcome(conn, self.db.rooms_of(user))
+            # last_seq = biggest seq this device has shown (0 on a new device,
+            # which makes this the full history).
+            for row in self.db.fetch_after(user, frame["last_seq"]):
+                conn.send(Frame(FrameType.DELIVER, row))
+        self._broadcast_presence()
 
     def _on_send(self, conn, frame):
-        # TODO(M1):
-        #   Hold self.lock for steps 2-4 so every client sees seqs in order.
-        #   1. `to` must be an existing user or room -> else ERROR UNKNOWN_RECIPIENT.
-        #   2. seq, is_new = db.save_message(id, conn.user, to, text, ts)
-        #   3. conn.send(ACK {id, seq})           <- always, even for a resend
-        #   4. if is_new: build DELIVER and send it to every person in
-        #      db.recipients_of(to) plus conn.user, using self._send_to_user().
-        #      If not new, do NOT deliver again (that would be a duplicate).
-        #   5. self.stats.record_message()
-        raise NotImplementedError("TODO(M1): Hub._on_send")
+        """SEND {id, to, text, ts}: store the message, ACK it, deliver it once."""
+        to = frame["to"]
+        known = self.db.room_exists(to) if ROOM_RE.fullmatch(to) else self.db.user_exists(to)
+        if not known:
+            conn.send_error(ErrorCode.UNKNOWN_RECIPIENT, f"no user or room called {to}")
+            return
+
+        # One lock from save to the last DELIVER: two phones sending at the same
+        # moment are handled one after the other, so every device receives seqs
+        # in increasing order. That is what makes last_seq safe to sync from.
+        with self.lock:
+            # The id was made by the phone. A resend reuses it, and the database
+            # then returns the existing seq with is_new=False.
+            seq, is_new = self.db.save_message(
+                frame["id"], conn.user, to, frame["text"], frame["ts"]
+            )
+            try:
+                # ACK always, even for a resend: the ACK of the first try may be
+                # the thing that got lost, and the phone resends until it gets one.
+                conn.send(Frame(FrameType.ACK, {"id": frame["id"], "seq": seq}))
+            except Exception as error:
+                # The sender vanished after we stored the message. Still deliver
+                # it to the others; the sender's outbox resends and is re-ACKed.
+                log.info("could not ACK %r: %s", conn, error)
+
+            if is_new:
+                deliver = Frame(FrameType.DELIVER, {
+                    "seq": seq, "id": frame["id"], "from": conn.user,
+                    "to": to, "text": frame["text"], "ts": frame["ts"],
+                })
+                # The sender is included so their other devices see the message
+                # too. A set, so a room member who is also the sender gets one copy.
+                for username in set(self.db.recipients_of(to)) | {conn.user}:
+                    self._send_to_user(username, deliver)
+            # Not new = already delivered the first time. Delivering again
+            # would be a duplicate, so a resend only gets its ACK.
+
+        if is_new:
+            self.stats.record_message()
 
     def _on_received(self, conn, frame):
-        # TODO(M1): db.mark_delivered(conn.user, frame["seq"]).
-        # TODO(M4): if a DELIVER send time was remembered for (seq, user),
-        #   call self.stats.record_relay(ms) for the avg_relay_ms metric.
-        raise NotImplementedError("TODO(M1): Hub._on_received")
+        """RECEIVED {seq}: this device has shown the message."""
+        self.db.mark_delivered(conn.user, frame["seq"])
+        # Closes the DELIVER -> RECEIVED round trip for the avg_relay_ms metric.
+        self._note_received(frame["seq"], conn.user)
 
     def _on_join(self, conn, frame):
         """JOIN {room}: create the room if new, add the user, reply with a fresh WELCOME.
@@ -163,16 +214,34 @@ class Hub:
             self.online.setdefault(username, set()).add(conn)
 
     def _send_to_user(self, username, frame):
-        # TODO(M1): send `frame` to every connection in self.online.get(username).
-        #   Wrap each conn.send() in try/except: a client that just disconnected
-        #   must not stop delivery to the others (it will sync on reconnect).
-        #   Offline users get nothing now - they get it from HELLO's last_seq sync.
-        raise NotImplementedError("TODO(M1): Hub._send_to_user")
+        """Send `frame` to every open connection of `username` (all their devices).
+
+        An offline user gets nothing here, and that is not a loss: the message is
+        already in the database, and HELLO's last_seq sync sends it on reconnect.
+        """
+        # Copy the set while holding the lock: another client's thread may log a
+        # device in or out while we loop, and a set must not change mid-loop.
+        with self.lock:
+            conns = list(self.online.get(username, ()))
+
+        for conn in conns:
+            if frame.type == FrameType.DELIVER:
+                # Noted before sending, so a fast RECEIVED can never arrive first.
+                self._note_deliver_sent(frame["seq"], username)
+            try:
+                conn.send(frame)
+            except Exception as error:
+                # This socket is closing (tab closed, Wi-Fi gone). Catch everything,
+                # not only ConnectionClosed, because one dead client must never stop
+                # delivery to the others. Its own thread calls detach() to clean up.
+                log.info("could not send %s to %r: %s", frame.type, conn, error)
 
     def _broadcast_presence(self):
-        # TODO(M1): send PRESENCE {users: self.online_users()} to every online
-        #   connection (same try/except rule as _send_to_user).
-        raise NotImplementedError("TODO(M1): Hub._broadcast_presence")
+        """Tell every online device who is online now. Called when someone comes or goes."""
+        users = self.online_users()   # one snapshot, so every device gets the same list
+        frame = Frame(FrameType.PRESENCE, {"users": users})
+        for username in users:
+            self._send_to_user(username, frame)
 
     def _send_welcome(self, conn, rooms):
         """Send WELCOME {user, rooms} to this connection."""

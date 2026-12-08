@@ -16,5 +16,11 @@ DB_PATH = os.environ.get("CHAT_DB", "messages.db")
 # Protocol used when a client connects to /ws without ?proto=...
 DEFAULT_PROTOCOL = "json"
 
+# The server pings every client this often (WebSocket ping/pong). A phone that
+# goes into airplane mode never sends a TCP close, so without pings the server
+# would count it as connected for minutes. With pings, a client that misses one
+# pong is closed after 3-6 s, and the dashboard's connection count drops.
+PING_INTERVAL_SECONDS = int(os.environ.get("CHAT_PING_INTERVAL", "3"))
+
 # Rates on the dashboard (messages/s, bytes/s) are averaged over this many seconds.
 STATS_WINDOW_SECONDS = 5
