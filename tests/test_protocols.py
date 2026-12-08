@@ -3,8 +3,7 @@
 Run from the repository root:
     python -m unittest discover tests
 
-These tests FAIL until json_proto.py and text_proto.py are implemented.
-"Done" for the protocols means every test here passes.
+The JavaScript side is checked against this one in tests/test_js_protocols.py.
 """
 import unittest
 
@@ -70,6 +69,43 @@ class TextFormatTest(unittest.TestCase):
     def test_wrong_len_is_rejected(self):
         with self.assertRaises(ProtocolError):
             self.text.decode("SEND id=1 to=bob ts=1 len=99\nshort")
+
+    def test_malformed_input_is_rejected(self):
+        for raw in (
+            "ACK id=1 seq=2",                       # no newline
+            "ACK id=1 id=2 seq=2\n",                # repeated key
+            "ACK id=%zz seq=2\n",                   # bad escape
+            "ACK id=%FF seq=2\n",                   # not UTF-8
+            "ACK id=1 seq=1_000\n",                 # int() alone would accept this
+            "ACK id=1 seq=2\nbody",                 # body without len
+            "ERROR code=X text=hi\n",               # text inside the header
+        ):
+            with self.subTest(raw=raw), self.assertRaises(ProtocolError):
+                self.text.decode(raw)
+
+    def test_separators_inside_values_survive(self):
+        frame = Frame("PRESENCE", {"users": ["a,b", "c d=e%f"]})
+        self.assertEqual(self.text.decode(self.text.encode(frame)), frame)
+
+
+class SharedRulesTest(unittest.TestCase):
+    def test_extra_fields_are_ignored(self):
+        expected = Frame("RECEIVED", {"seq": 1})
+        self.assertEqual(
+            PROTOCOLS["json"].decode('{"type":"RECEIVED","seq":1,"extra":5}'), expected
+        )
+        self.assertEqual(PROTOCOLS["text"].decode("RECEIVED seq=1 extra=5\n"), expected)
+
+    def test_hostile_json_raises_only_protocol_error(self):
+        for raw in (
+            '{"type":[]}',
+            "[" * 100000,
+            '{"type":"JOIN","room":"\\ud800"}',       # half a surrogate pair
+            '{"type":"RECEIVED","seq":1e3}',          # a float, not an integer
+            '{"type":"RECEIVED","seq":9007199254740992}',
+        ):
+            with self.subTest(raw=raw[:40]), self.assertRaises(ProtocolError):
+                PROTOCOLS["json"].decode(raw)
 
 
 if __name__ == "__main__":
