@@ -1,12 +1,23 @@
-# Networks-Project
+# Er8y - a real-time client-server chat
 
-Real-time client-server messaging system for CSEN 503 (Winter 2026).
-One laptop runs the server; each team member's phone opens the chat in its
-browser over the same Wi-Fi.
+CSEN 503 (Winter 2026). One laptop runs the server; the phones open the chat in
+their browsers over the same Wi-Fi or hotspot. No app to install.
 
-> **Status: skeleton.** The structure, the shared contract and the wiring are in
-> place. The logic is marked `TODO(M1)` ... `TODO(M4)` for the owner of each part.
-> Read [`docs/PROTOCOL.md`](docs/PROTOCOL.md) before writing any code.
+What it does:
+
+- **Accounts:** register and log in (passwords stored as salted PBKDF2 hashes).
+- **One-to-one and group chat:** write to a user or to a `#room`; joining a room creates it.
+- **Two application-layer protocols:** JSON and a custom text protocol, picked at login.
+  Clients on different protocols chat with each other.
+- **Reliability:** every message is ACKed; unACKed messages wait in an outbox and are
+  resent after a reconnect; the sender-made id stops duplicates; messages sent while a
+  phone was offline arrive on its next login (`last_seq` sync).
+- **Presence:** who is online, updated live; dead connections are dropped within 3-6 s.
+- **Live metrics:** `/stats` dashboard (connections, msg/s, bytes/s, relay time) and a
+  `/latency` test page for phones.
+
+Design and results: [`docs/Design-Document.pdf`](docs/Design-Document.pdf).
+Frame contract: [`docs/PROTOCOL.md`](docs/PROTOCOL.md).
 
 ## Run it
 
@@ -60,10 +71,17 @@ clients can chat with each other.
 | `client/static/js/ui.js`, `stats.js` | Everything on screen | M3 |
 | `client/static/js/app.js` | Client wiring | shared (M1) |
 | `tests/` | Contract and protocol tests | M2 (+ everyone) |
-| `tools/bench.py` | Performance measurements for the report | M2 |
+| `tools/bench.py` | Protocol benchmark (sizes, load) | M2 |
+| `client/templates/latency.html`, `client/static/js/latency.js`, `tools/latency_summary.py` | Phone latency test and summary | M1 |
+| `tools/fanout.py` | Group fan-out vs one-to-one | M1 |
 | `docs/PROTOCOL.md` | The shared contract | team |
 
-M1 = transport & reliability, M2 = protocols, M3 = user interface, M4 = storage, features & metrics.
+| Member | Role |
+|---|---|
+| M1 Adam | Transport & reliability |
+| M2 Abdalla | Protocols |
+| M3 Ahmed | User interface |
+| M4 Sherif | Storage, features & metrics |
 
 ## Team rules
 
@@ -72,5 +90,5 @@ M1 = transport & reliability, M2 = protocols, M3 = user interface, M4 = storage,
 - Commit small and often, with clear messages, from your own GitHub account.
 - Contract files (`docs/PROTOCOL.md`, `frame.py`, `frame.js`) change only after the
   team agrees, and all three change in the same commit.
-- Before your part is "done": comments explain *why*, the tests pass, and you can
-  explain every line, because each of us is questioned on the whole design.
+- Before your part is "done": the tests pass and you can explain every line,
+  because each of us is questioned on the whole design.
