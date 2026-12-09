@@ -1,0 +1,11 @@
+mode,protocol,receivers,messages,first_ms_avg,last_ms_avg,last_ms_p95,lost,duplicated
+one-to-one,json,1,30,9.66,9.66,12.18,0,0
+group,json,1,30,9.23,9.23,12.29,0,0
+one-to-one,json,2,30,9.12,9.12,11.6,0,0
+group,json,2,30,9.69,10.23,13.25,0,0
+one-to-one,json,4,30,8.34,8.34,11.02,0,0
+group,json,4,30,9.04,10.02,12.31,0,0
+one-to-one,json,8,30,8.57,8.57,11.84,0,0
+group,json,8,30,8.52,11.24,13.17,0,0
+one-to-one,json,16,30,9.21,9.21,13.93,0,0
+group,json,16,30,24.39,28.89,55.44,0,0
