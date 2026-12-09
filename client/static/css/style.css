@@ -1,9 +1,4 @@
-/* 𝓔𝓻8𝔂 styles for the chat page and the stats page. Owner: member 3 (user interface).
-   Mobile first: one column on phones (list, then the chat slides in over it).
-   From 900px up (laptops) the list and the chat sit side by side.
-   Colors come from the team logo blue. Dark mode follows the system unless the
-   user picks a theme in Profile and settings. No fonts are downloaded: the demo
-   hotspot may have no internet. */
+/* 𝓔𝓻8𝔂 styles, mobile first; laptops get two panes from 900px. Owner: M3. */
 
 :root {
   --blue: #1E5BC6;
@@ -194,7 +189,7 @@ button { cursor: pointer; background: none; border: 0; padding: 0; }
 .peer-t b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; font-weight: 500; }
 .peer-t small { font-size: 12px; opacity: .88; }
 .messages { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 4px; padding: 12px; overflow-y: auto; overscroll-behavior: contain; background: var(--bg-soft); }
-@media (min-width: 900px) { .messages { padding: 16px 20px; } }   /* fixed distance from the list and the edge, on any laptop width */
+@media (min-width: 900px) { .messages { padding: 16px 20px; } }
 .day { align-self: center; margin: 8px 0; padding: 2px 12px; font-size: 12px; color: var(--muted); background: var(--bg); border: 1px solid var(--line); border-radius: 999px; }
 .messages.searching .day { display: none; }
 .mrow { display: flex; align-items: flex-start; align-self: flex-start; gap: 8px; max-width: min(92%, 44rem); }
@@ -205,7 +200,7 @@ button { cursor: pointer; background: none; border: 0; padding: 0; }
 .msg.out { color: #fff; background: var(--blue); border-color: transparent; border-radius: 14px 4px 14px 14px; }
 .msg.pending { opacity: .75; }
 .who { margin-bottom: 1px; font-size: 12.5px; font-weight: 500; color: var(--accent); }
-/* Messages must show exactly as typed: real line breaks, spaces and \n \t characters stay as they are. */
+/* Show text exactly as typed. */
 .txt { white-space: pre-wrap; overflow-wrap: anywhere; unicode-bidi: plaintext; text-align: start; font-size: 15px; }
 .meta { display: flex; align-items: center; justify-content: flex-end; gap: 4px; margin-top: 2px; font-size: 10.5px; color: var(--muted); }
 .msg.out .meta { color: rgba(255, 255, 255, .88); }

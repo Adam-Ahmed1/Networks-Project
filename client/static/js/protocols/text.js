@@ -1,23 +1,17 @@
-// Protocol B: our custom text protocol. Owner: member 2 (protocols).
-// Must produce/accept exactly what server/protocols/text_proto.py does
-// (docs/PROTOCOL.md section 4):
-//
-//   SEND id=9b1c0e7a4f2d4c61 to=bob ts=1764547200000 len=6\nhi bob
-//
+// Protocol B: custom text, same output as server/protocols/text_proto.py. Owner: M2.
 import { BODY_FIELD, FIELD_ORDER, INT_FIELDS, LIST_FIELDS } from "../frame.js";
 import { buildFrame } from "./validate.js";
 
-// encodeURIComponent leaves ! ' ( ) * as they are; Python's quote() encodes them.
+// Also encode ! ' ( ) *, like Python's quote().
 const encodeValue = (value) =>
   encodeURIComponent(value).replace(/[!'()*]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase());
 
-// len is in UTF-8 bytes. text.length would be wrong for Arabic and emoji.
+// UTF-8 bytes, not characters.
 const byteLength = (text) => new TextEncoder().encode(text).length;
 
 export const textProtocol = {
   name: "text",
 
-  /** frame object -> text for one WebSocket message */
   encode(frame) {
     const header = [frame.type];
     for (const name of FIELD_ORDER[frame.type]) {
@@ -35,14 +29,13 @@ export const textProtocol = {
     return `${header.join(" ")}\n${body}`;
   },
 
-  /** text from one WebSocket message -> frame object; throw an Error if invalid */
   decode(raw) {
-    const newline = raw.indexOf("\n"); // the first one: the body may contain more
+    const newline = raw.indexOf("\n"); // the body may contain more
     if (newline < 0) throw new Error("missing newline after the header");
     const [type, ...pairs] = raw.slice(0, newline).split(" ");
     const body = raw.slice(newline + 1);
 
-    const values = new Map(); // a Map, so a key like "__proto__" is harmless
+    const values = new Map(); // Map, so "__proto__" is harmless
     for (const pair of pairs) {
       const equals = pair.indexOf("=");
       if (equals < 1) throw new Error(`header part ${pair} is not key=value`);
@@ -61,7 +54,6 @@ export const textProtocol = {
           if (!/^-?[0-9]{1,16}$/.test(value)) throw new Error(`field ${key} must be an integer`);
           return [key, Number(value)];
         }
-        // decodeURIComponent throws by itself on bad percent-encoding.
         if (LIST_FIELDS.has(key)) {
           return [key, value ? value.split(",").map(decodeURIComponent) : []];
         }

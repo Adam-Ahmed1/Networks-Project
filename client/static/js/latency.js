@@ -1,29 +1,18 @@
-// Latency test page (/latency). Owner: member 1 (transport). Report metric: latency.
-//
-// Runs ON THE PHONE, over the real Wi-Fi. It logs in as a test user, sends N
-// messages to itself one at a time, and times each one with performance.now().
-// Start and end are read from the same clock on the same device, so the
-// difference between phone clocks never enters the result.
-//   SEND -> ACK      phone -> server (stored in SQLite) -> phone
-//   SEND -> DELIVER  the same message coming back as DELIVER, after routing
-// "Save to laptop" stores the samples as docs/results/latency_<label>_<device>_<protocol>.csv.
-//
-// It uses a plain WebSocket, not connection.js: no outbox, no resends, so a
-// lost message shows up as lost instead of being retried behind our back.
+// Latency test page (/latency): times SEND->ACK and SEND->DELIVER on one phone clock. Owner: M1.
+// Plain WebSocket, no outbox, so a lost message counts as lost instead of being resent.
 
 import { FrameType, newId, nowMs } from "./frame.js";
 import { getProtocol } from "./protocols/index.js";
 
-const TIMEOUT_MS = 5000;   // no ACK/DELIVER after this = counted as lost
-const GAP_MS = 200;        // pause between messages, so each one is timed on its own
-const WARMUP = 2;          // first messages are not recorded (connection and code warm-up)
-const TEXT_LENGTH = 32;    // same message size in every run, so runs are comparable
+const TIMEOUT_MS = 5000;   // no reply after this = lost
+const GAP_MS = 200;
+const WARMUP = 2;          // not recorded
+const TEXT_LENGTH = 32;
 
 const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-let results = [];          // one entry per protocol of the last run
+let results = [];
 
-/** A WebSocket that can wait for a specific frame and timestamps every arrival. */
 class TestSocket {
   static open(protocol) {
     const scheme = location.protocol === "https:" ? "wss:" : "ws:";
@@ -39,10 +28,9 @@ class TestSocket {
     this.protocol = protocol;
     this.waiters = [];
     ws.onmessage = (event) => {
-      const at = performance.now();   // read the clock first, before any other work
+      const at = performance.now();   // clock first, before any other work
       const frame = this.protocol.decode(event.data);
       if (frame.type === FrameType.DELIVER) {
-        // Confirm like the real client does, so the server's relay metric keeps working.
         this.send({ type: FrameType.RECEIVED, seq: frame.seq });
       }
       for (const waiter of [...this.waiters]) {
@@ -55,7 +43,7 @@ class TestSocket {
     this.ws.send(this.protocol.encode(frame));
   }
 
-  /** Resolves with {frame, at} for the first frame that matches, or null after `ms`. */
+  // Resolves with {frame, at}, or null after `ms`.
   wait(match, ms = TIMEOUT_MS) {
     return new Promise((resolve) => {
       const waiter = {
@@ -76,7 +64,6 @@ class TestSocket {
   }
 }
 
-/** Create the test account, or log in if it already exists. */
 async function login(sock, user, password) {
   const isReply = (f) => f.type === FrameType.WELCOME || f.type === FrameType.ERROR;
   let reply = sock.wait(isReply);
@@ -84,7 +71,7 @@ async function login(sock, user, password) {
   let answer = await reply;
   if (answer?.frame.type === FrameType.ERROR && answer.frame.code === "USER_EXISTS") {
     reply = sock.wait(isReply);
-    // A huge last_seq: we only want new messages, not the account's history.
+    // Huge last_seq: skip the account's old history.
     sock.send({ type: FrameType.HELLO, user, password, last_seq: Number.MAX_SAFE_INTEGER });
     answer = await reply;
   }
@@ -94,10 +81,9 @@ async function login(sock, user, password) {
   }
 }
 
-/** Send one message to ourselves and time its ACK and its DELIVER. */
 async function timeOne(sock, user, text) {
   const id = newId();
-  // Wait for both before sending, so a very fast reply cannot be missed.
+  // Waiters set up before sending, so a fast reply is not missed.
   const ack = sock.wait((f) => f.type === FrameType.ACK && f.id === id);
   const deliver = sock.wait((f) => f.type === FrameType.DELIVER && f.id === id);
   const sentAt = performance.now();
@@ -142,14 +128,13 @@ const show = (ms) => (ms === null ? "LOST" : `${ms} ms`);
 function summarize(values) {
   const ok = values.filter((v) => v !== null).sort((a, b) => a - b);
   if (!ok.length) return null;
-  // Nearest-rank percentile, the same rule as tools/latency_summary.py.
+  // Nearest-rank p95 and median rule match tools/latency_summary.py.
   const pick = (q) => ok[Math.min(ok.length - 1, Math.ceil(q * ok.length) - 1)];
   const mid = Math.floor(ok.length / 2);
   return {
     n: ok.length,
     lost: values.length - ok.length,
     avg: round(ok.reduce((s, v) => s + v, 0) / ok.length),
-    // Even count: the mean of the two middle values, like Python's statistics.median.
     median: ok.length % 2 ? ok[mid] : round((ok[mid - 1] + ok[mid]) / 2),
     p95: pick(0.95),
     min: ok[0],
@@ -191,12 +176,12 @@ function renderSummary() {
 function settingsFromForm() {
   const form = $("form");
   const value = (name) => form.elements.namedItem(name).value.trim();
-  // No "_" in these: the file name uses "_" to separate label, device and protocol.
+  // No "_": it separates the parts of the file name.
   const device = value("device").replace(/[^A-Za-z0-9-]/g, "") || "phone";
   return {
     device,
     label: value("label").replace(/[^A-Za-z0-9-]/g, "") || "run",
-    user: `lat_${device}`.slice(0, 24),   // a test account per device, kept out of real chats
+    user: `lat_${device}`.slice(0, 24),
     password: "latency-test",
     count: Math.max(10, Math.min(200, Number(value("count")) || 30)),
     protocols: value("protocols") === "both" ? ["json", "text"] : [value("protocols")],

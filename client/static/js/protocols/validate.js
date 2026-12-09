@@ -1,16 +1,13 @@
-// The last step of both decoders. Owner: member 2 (protocols).
-// Same checks as build_frame() in server/protocols/base.py, so the phone and the
-// server accept and reject the same frames.
+// Last step of both decoders, same checks as build_frame() on the server. Owner: M2.
 
 import { BODY_FIELD, FIELD_ORDER, INT_FIELDS, LIST_FIELDS } from "../frame.js";
 
-const MAX_TEXT_LENGTH = 2000; // same as server/core/frame.py
+const MAX_TEXT_LENGTH = 2000;
 
-/** True if `type` is a real frame type (not e.g. "toString", which every object has). */
+// hasOwnProperty, so "toString" is not a frame type.
 const isKnownType = (type) =>
   typeof type === "string" && Object.prototype.hasOwnProperty.call(FIELD_ORDER, type);
 
-/** Check the parsed fields and return a clean frame object; extra fields are dropped. */
 export function buildFrame(type, fields) {
   if (!isKnownType(type)) throw new Error(`unknown frame type ${type}`);
   const frame = { type };
@@ -23,7 +20,7 @@ export function buildFrame(type, fields) {
     if (!ok) throw new Error(`${type}: field ${name} is missing or has the wrong type`);
     frame[name] = value;
   }
-  // [...text] counts characters like Python does; text.length would count an emoji twice.
+  // [...text] counts characters like Python.
   if (BODY_FIELD in frame && [...frame[BODY_FIELD]].length > MAX_TEXT_LENGTH) {
     throw new Error("text is too long");
   }
