@@ -40,7 +40,7 @@
 <h2>1. System overview</h2>
 <ul>
   <li><b>Server and clients:</b> a laptop runs the Python server (Flask + flask-sock, port 5000). Phones open <code>http://&lt;laptop-ip&gt;:5000/</code> in the browser; nothing to install.</li>
-  <li><b>Network:</b> laptop and phones join one Wi-Fi hotspot (one IPv4 subnet), so a message crosses one wireless hop each way. The server listens on <code>0.0.0.0</code> and finds its Wi-Fi IP with a UDP socket that sends nothing.</li>
+  <li><b>Link and network:</b> laptop and phones join one phone's Wi-Fi hotspot (IEEE 802.11 link layer; one IPv4 subnet), so a message crosses one wireless hop each way. The server listens on <code>0.0.0.0</code> and finds its Wi-Fi IP with a UDP socket that sends nothing.</li>
   <li><b>Transport:</b> WebSocket over TCP; one WebSocket message carries one frame. Both protocols share one endpoint (<code>/ws?proto=json</code> or <code>text</code>) and decode to the same <i>Frame</i>, so JSON and text clients can chat.</li>
   <li><b>Storage and metrics:</b> SQLite holds users, messages, rooms and members. A live <code>/stats</code> page shows connections per protocol, messages/s, bytes/s and relay time.</li>
 </ul>
@@ -85,7 +85,7 @@ ACK id=9b1c... seq=42\n</pre>
   <tr><th></th><th>A: JSON</th><th>B: custom text</th></tr>
   <tr><td>Escaping</td><td>Escapes every string</td><td>Encodes the header only; the text is sent as typed</td></tr>
   <tr><td>Framing</td><td>Relies on WebSocket message boundaries</td><td><code>len</code> also works on a raw TCP stream</td></tr>
-  <tr><td>Size, parsing</td><td>Larger; one library call</td><td>18-43% smaller (metric 3); our own parser</td></tr>
+  <tr><td>Size, parsing</td><td>Larger; one library call</td><td>4-43% smaller (metric 3); our own parser</td></tr>
 </table>
 <ul><li>Example: <code>say "hi"</code>, a line break, then Arabic. JSON escapes the quotes and newline (89 bytes); text sends it untouched with <code>len=19</code> (63 bytes).</li></ul>
 <pre>JSON: {"type":"SEND","id":"9b1c","to":"bob","text":"say \"hi\"\n<bdi>مرحبا</bdi>","ts":...}
@@ -135,8 +135,8 @@ Text: SEND id=9b1c to=bob ts=... len=19
 </div>
 <ul>
   <li>Every message arrived well under 1 s. Almost all the time is Wi-Fi: the server itself needs ~9 ms (metric 2).</li>
-  <li><b>Far</b> adds 13-27 ms and a longer tail, because through walls the link slows down and retransmits.</li>
-  <li><b>Phone A alone</b> took either ~35 or ~100 ms per message (repeated as near 2). ~100 ms matches the hotspot's beacon interval: the phone's Wi-Fi sleeps to save power. When busy, the traffic kept it awake, so A was faster.</li>
+  <li><b>Phone A alone</b> took either ~35 or ~100 ms per message, so its median moves with the mix (near vs near 2: ~20 ms). ~100 ms matches the hotspot's beacon interval: the phone's Wi-Fi sleeps to save power. When busy, the traffic kept it awake, so A was faster.</li>
+  <li><b>Far</b> moved the medians less than that, but added a few ~300 ms messages (4 of 60, vs 1 of 120 near), likely because through walls the link slows down and retransmits; one far run is not enough to be sure.</li>
   <li><b>JSON vs text:</b> no consistent difference; ~25 bytes are negligible on Wi-Fi.</li>
 </ul>
 
@@ -184,7 +184,7 @@ Text: SEND id=9b1c to=bob ts=... len=19
 </div>
 
 <h3>Metric 3: frame size and throughput under load</h3>
-<ul><li><b>Method:</b> <code>tools/bench.py</code> on the laptop. Size = bytes per encoded frame. Load = N clients in a ring, 200 messages each (24 characters), each waiting for its ACK before the next; ACK = average SEND&rarr;ACK in ms; median of 3 runs.</li></ul>
+<ul><li><b>Method:</b> <code>tools/bench.py</code> on the laptop. Size = bytes per encoded frame. Load = N clients in a ring, 200 messages each (24 characters), each waiting for its ACK before the next. At each N, JSON then text back to back; 3 runs; cells = msg/s JSON / text.</li></ul>
 <div class="two">
 <div>
 <table>
@@ -199,18 +199,19 @@ Text: SEND id=9b1c to=bob ts=... len=19
 </div>
 <div>
 <table>
-  <tr><th class="n">N</th><th class="n">JSON ACK</th><th class="n">JSON msg/s</th><th class="n">Text ACK</th><th class="n">Text msg/s</th></tr>
-  <tr><td class="n">1</td><td class="n">20.9</td><td class="n">47</td><td class="n">28.5</td><td class="n">35</td></tr>
-  <tr><td class="n">2</td><td class="n">90.3</td><td class="n">22</td><td class="n">77.4</td><td class="n">26</td></tr>
-  <tr><td class="n">4</td><td class="n">196.3</td><td class="n">20</td><td class="n">153.8</td><td class="n">26</td></tr>
-  <tr><td class="n">8</td><td class="n">335.5</td><td class="n">24</td><td class="n">339.1</td><td class="n">24</td></tr>
-  <tr><td class="n">16</td><td class="n">649.4</td><td class="n">25</td><td class="n">359.6</td><td class="n">44</td></tr>
+  <tr><th class="n">N</th><th class="n">Run a</th><th class="n">Run b</th><th class="n">Run c</th></tr>
+  <tr><td class="n">1</td><td class="n">147 / 116</td><td class="n">60 / 61</td><td class="n">57 / 61</td></tr>
+  <tr><td class="n">2</td><td class="n">117 / 111</td><td class="n">41 / 37</td><td class="n">41 / 41</td></tr>
+  <tr><td class="n">4</td><td class="n">110 / 108</td><td class="n">39 / 48</td><td class="n">39 / 51</td></tr>
+  <tr><td class="n">8</td><td class="n">80 / 82</td><td class="n">120 / 117</td><td class="n">120 / 122</td></tr>
+  <tr><td class="n">16</td><td class="n">47 / 31</td><td class="n">119 / 94</td><td class="n">110 / 87</td></tr>
 </table>
 </div>
 </div>
 <ul>
   <li><b>Size:</b> text frames are 18-43% smaller (no braces, quotes or key names), but only 4% for a long message, where the text dominates.</li>
-  <li><b>Load:</b> from 2 clients the server tops out at ~20-25 msg/s with either protocol, so each client's wait grows with N. The limit is the database, not the protocol: every message needs 2-3 SQLite writes, one at a time.</li>
+  <li><b>Protocol:</b> at the same N the two are close; parsing takes ~16 &micro;s per message in both. Text was lower at 16 clients, but in two extra pairs each won once (91 vs 51, 76 vs 34 msg/s).</li>
+  <li><b>Load:</b> the server handles one message at a time (one lock), so more clients just wait longer: ACK &asymp; N &divide; msg/s (16 clients at 110 msg/s: ~145 ms). The rate depends on the laptop's state, not the protocol: ~40-60 or ~110-150 msg/s, switching even mid-run.</li>
 </ul>
 
 </body>

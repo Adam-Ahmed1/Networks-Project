@@ -200,10 +200,11 @@ def main():
     report(size_rows(), args.out / "frame_sizes.csv")
     if args.sizes_only:
         return
+    # Both protocols back to back at each N, so a slow spell on the laptop hits both.
     rows = [
         run_once(args.server, protocol, n, args.messages, "hello from the benchmark")
-        for protocol in PROTOCOLS.values()
         for n in args.clients
+        for protocol in PROTOCOLS.values()
     ]
     report(rows, args.out / f"load_{args.label}.csv")
 

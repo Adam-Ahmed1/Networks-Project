@@ -1,0 +1,5 @@
+protocol,clients,messages,ack_ms_avg,ack_ms_p95,deliver_ms_avg,messages_per_s,lost,duplicated
+json,16,3200,313.21,627.87,313.44,51.0,0,0
+text,16,3200,175.88,275.85,176.14,90.7,0,0
+json,16,3200,210.13,333.17,210.4,75.9,0,0
+text,16,3200,473.55,722.05,473.78,33.7,0,0
