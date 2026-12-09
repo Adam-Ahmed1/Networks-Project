@@ -1,22 +1,6 @@
-// Everything the user sees. Owner: member 3 (user interface).
-//
-// This file only touches the page (DOM). It never talks to the socket: it gets
-// data from app.js and reports what the user did through the on*() callbacks.
-// The exported function names and arguments are the team contract with app.js
-// and have NOT changed:
-//   showLogin, showChat(user), setStatus(text), setConversations(online, rooms, me),
-//   showMessage(msg, me), markSent(id, seq), onLogin(fn), onSend(fn), onJoin(fn)
-//
-// Main ideas:
-//  * one log per conversation: a user ("bob") or a room ("#team"). A message
-//    belongs to the room in `to`, or to the other person of a one-to-one chat.
-//  * a message id is shown once; a second copy (our own SEND coming back as
-//    DELIVER, or a resend) only updates the existing line.
-//  * messages are written with textContent only, so every character shows
-//    exactly as typed (quotes, braces, \n, \t, Arabic, emoji).
-//  * the logs are cached in localStorage per user, because after a reload the
-//    server only sends what is newer than last_seq, not the whole history.
-//  * layout settings (theme, classic list) are saved in localStorage too.
+// Everything on screen (DOM only, never the socket). Owner: M3.
+// One log per conversation (user or #room); each message id is shown once;
+// text goes through textContent so it shows exactly as typed.
 
 import { isRoom, ROOM_RE, USERNAME_RE } from "./frame.js";
 
@@ -302,10 +286,6 @@ export function showChat(username) {
   renderList();
 }
 
-/**
- * The people and rooms you can write to.
- * online = usernames online now, rooms = our rooms, user = our own name.
- */
 export function setConversations(onlineUsers, roomList, user) {
   me = me ?? user;
   online = [...onlineUsers];
@@ -321,10 +301,7 @@ export function setConversations(onlineUsers, roomList, user) {
 
 // ---------- messages ----------
 
-/**
- * Show a message, or update it if its id is already shown.
- * msg = {id, from, to, text, ts, seq?}  (seq is missing until the server ACKs)
- */
+/** Show a message, or update it if its id is already shown (seq missing until ACK). */
 export function showMessage(msg, user) {
   me = me ?? user;
   const { msg: m, isNew } = addMessage(msg);
@@ -361,10 +338,6 @@ function refreshRow(c, m) {
   filterRow(fresh, m);
 }
 
-/**
- * One line of the log, like WhatsApp: the sender's avatar (and name in rooms) sits next to the
- * first message of a run from the same person; the next messages of the run line up beside it.
- */
 function bubble(m) {
   const mine = m.from === me;
   const room = isRoom(m.to);
@@ -648,8 +621,7 @@ function closeProfile() {
   if (!active) $(".shell").classList.remove("in-chat");
 }
 
-/** TODO(M1/M4): the protocol has no member list yet. Until WELCOME or a new frame carries
- *  it, we show the people who wrote in the room (plus us). Replace only this function. */
+// The protocol has no member list, so this shows who has written in the room.
 function roomMembers(room) {
   const names = new Set([me]);
   for (const m of conv(room).msgs) names.add(m.from);
@@ -763,12 +735,9 @@ function initPassword() {
   });
 }
 
-/** The laptop that runs the server opens the page as localhost; phones use its Wi-Fi address. */
 const isHost = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
 
-/** A small "Server status" pill on the login page. Only the host gets it: for other devices
- *  it is never created. (It hides a link; it is not a lock: /stats is still open to anyone
- *  who types the address. Blocking that needs a check in the server code.) */
+// "Server status" link on the login page, only on the laptop that runs the server.
 function mountHostBadge() {
   const label = el("span", { text: "Server status" });
   const badge = el("a", { class: "host-badge", href: "/stats", target: "_blank", rel: "noopener", title: "Open the live server dashboard" },

@@ -1,21 +1,9 @@
-"""Benchmark for the report's performance section. Owner: member 2.
+"""Protocol benchmark: frame sizes, ACK/DELIVER times, msg/s as N grows. Owner: M2.
 
-Usage, from the repository root:
-    python -m tools.bench --sizes-only                      # no server needed
-    python -m tools.bench --server 192.168.1.10:5000        # full run
+    python -m tools.bench --sizes-only
+    python -m tools.bench --server 192.168.1.10:5000
 
-It measures, for each protocol:
-  * frame size in bytes (WebSocket payload, without the few WebSocket header bytes)
-  * SEND -> ACK round trip, and SEND -> DELIVER at the recipient
-  * messages/second as the number of clients N grows
-  * lost and duplicated messages
-
-All fake clients live in this one process, so every time is read from one clock.
-The results are CSV files in docs/results/.
-
-Each client waits for the ACK before sending its next message, so throughput is
-"what N busy users get", not the server's absolute maximum. Every run creates new
-accounts: start the server with CHAT_DB=bench.db to keep the real database clean.
+Creates new accounts each run, so start the server with CHAT_DB=bench.db.
 """
 import argparse
 import csv

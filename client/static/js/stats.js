@@ -1,11 +1,8 @@
-// Live server dashboard. Owner: member 3 (page) - the numbers come from member 4.
-// Polls GET /api/stats once a second and updates the cards in place (no page reload).
-// The JSON keys are listed in docs/PROTOCOL.md section 7. A missing key shows "–",
-// so the page keeps working while member 4 is still adding counters.
+// Live dashboard, polls /api/stats every second. Owner: M3 (numbers from M4).
 
 const $ = (id) => document.getElementById(id);
 const PROTO_NAME = { json: "JSON", text: "Custom text" };
-const SECONDS = 60;                       // length of the small charts
+const SECONDS = 60;
 const history = { msgs: [], conns: [] };
 
 const oneDecimal = new Intl.NumberFormat([], { maximumFractionDigits: 1 });

@@ -1,8 +1,4 @@
-"""Checks that the JavaScript protocols speak exactly like the Python ones. Owner: member 2.
-
-Python encodes every sample frame, Node decodes and re-encodes it, and Python
-decodes the result. Skipped if Node.js is not installed.
-"""
+"""JS protocols must encode/decode byte-for-byte like the Python ones (needs Node). Owner: M2."""
 import json
 import shutil
 import subprocess

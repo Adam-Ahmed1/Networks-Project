@@ -1,16 +1,4 @@
-"""Protocol B: our custom text protocol. Owner: member 2 (protocols).
-
-Wire format (docs/PROTOCOL.md section 4):
-
-    <TYPE> <key>=<value> <key>=<value> ...\\n<body>
-
-    SEND id=9b1c0e7a4f2d4c61 to=bob ts=1764547200000 len=6\\nhi bob
-    ACK id=9b1c0e7a4f2d4c61 seq=42\\n
-
-- values are percent-encoded: urllib.parse.quote(value, safe="-_.~")
-- integers in decimal; lists = encoded items joined with ","
-- the `text` field is the raw body; the header then has len=<UTF-8 byte count>
-"""
+"""Protocol B: custom text, "<TYPE> key=value ...\\n<body>" with len=<body bytes>. Owner: M2."""
 import re
 from urllib.parse import quote, unquote
 
@@ -19,11 +7,8 @@ from server.core.frame import (
 )
 from server.protocols.base import Protocol, ProtocolError, build_frame
 
-# int() alone would also accept "+5", "1_000" or Arabic-Indic digits, which the
-# JavaScript decoder rejects.
-_INTEGER = re.compile(r"-?[0-9]{1,16}")
+_INTEGER = re.compile(r"-?[0-9]{1,16}")   # stricter than int(), same as the JS decoder
 _LENGTH = re.compile(r"[0-9]{1,9}")
-# A "%" that is not followed by two hex digits. unquote() would keep it silently.
 _BAD_ESCAPE = re.compile(r"%(?![0-9A-Fa-f]{2})")
 
 
@@ -35,7 +20,7 @@ def _unquote(value):
     if _BAD_ESCAPE.search(value):
         raise ProtocolError("bad percent-encoding")
     try:
-        return unquote(value, errors="strict")   # default would insert U+FFFD
+        return unquote(value, errors="strict")
     except UnicodeError as error:
         raise ProtocolError("percent-encoding is not valid UTF-8") from error
 
@@ -45,15 +30,13 @@ class TextProtocol(Protocol):
 
     def encode(self, frame: Frame) -> str:
         header = [frame.type]
-        for name in REQUIRED_FIELDS[frame.type]:     # the order of the contract table
+        for name in REQUIRED_FIELDS[frame.type]:
             if name == BODY_FIELD:
                 continue
             value = frame[name]
             if name in INT_FIELDS:
                 encoded = str(value)
             elif name in LIST_FIELDS:
-                # Items are encoded one by one, so a "," inside an item becomes %2C
-                # and cannot be mistaken for the separator.
                 encoded = ",".join(_quote(item) for item in value)
             else:
                 encoded = _quote(value)
@@ -66,8 +49,7 @@ class TextProtocol(Protocol):
         return " ".join(header) + "\n" + body
 
     def decode(self, raw: str) -> Frame:
-        # Split at the FIRST newline only: the body may contain newlines.
-        header, newline, body = raw.partition("\n")
+        header, newline, body = raw.partition("\n")   # the body may contain newlines
         if not newline:
             raise ProtocolError("missing newline after the header")
 
@@ -99,8 +81,6 @@ class TextProtocol(Protocol):
             if body:
                 raise ProtocolError("body without len")
         else:
-            # errors="replace" so bad input cannot raise anything but ProtocolError;
-            # build_frame rejects the invalid text afterwards.
             if not _LENGTH.fullmatch(length) or int(length) != len(body.encode("utf-8", "replace")):
                 raise ProtocolError("len does not match the body")
             fields[BODY_FIELD] = body

@@ -1,9 +1,4 @@
-"""One connected client (one browser tab on one phone). Owner: member 1 (transport).
-
-Wraps the WebSocket together with the protocol this client chose and, after
-login, the username. The hub only ever calls conn.send(frame); it never needs
-to know how the frame is written on the wire.
-"""
+"""One connected client: its WebSocket, protocol and username. Owner: M1."""
 import itertools
 import threading
 
@@ -17,19 +12,12 @@ class Connection:
         self.ws = ws
         self.protocol = protocol
         self.stats = stats
-        self.id = next(_next_id)      # only for log messages
-        self.user = None              # set by the hub after HELLO / REGISTER succeeds
-        # Every connection runs in its own thread, but the hub may send to this
-        # connection from another client's thread. Two threads writing to the
-        # same socket at once could mix their bytes, so sending takes a lock.
+        self.id = next(_next_id)
+        self.user = None
+        # Other clients' threads also send here; the lock keeps frames from interleaving.
         self._send_lock = threading.Lock()
 
     def send(self, frame: Frame):
-        """Encode the frame with this client's protocol and send it.
-
-        Raises the WebSocket's ConnectionClosed if the client is gone; the hub
-        catches that so one dead client does not break delivery to the others.
-        """
         raw = self.protocol.encode(frame)
         with self._send_lock:
             self.ws.send(raw)
@@ -39,15 +27,10 @@ class Connection:
         self.send(Frame(FrameType.ERROR, {"code": code, "text": text}))
 
     def close(self):
-        """Close the socket from the server side (e.g. after a wrong password).
-
-        This client's receive loop in app.py then ends, and its `finally`
-        calls hub.detach() as for any other disconnect.
-        """
         try:
             self.ws.close()
         except Exception:
-            pass  # already closed: nothing left to do
+            pass
 
     def __repr__(self):
         return f"<Connection #{self.id} user={self.user} proto={self.protocol.name}>"
