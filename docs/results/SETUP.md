@@ -22,6 +22,7 @@ Each run: 2 warm-up messages (not counted), then 30 timed messages per protocol,
 | near | phoneA alone | about 1 m, same room |
 | far | phoneA alone | about 10 m, 4-5 walls in between |
 | busy | phoneA-D at the same time | all about 1 m |
+| near2 | phoneA alone again (repeat of near, B and C off the hotspot) | about 1 m |
 
 `stats_after_busy.png` is the `/stats` dashboard right after the busy run
 (average relay time 79.2 ms, 384 messages in total).
@@ -31,4 +32,7 @@ Each run: 2 warm-up messages (not counted), then 30 timed messages per protocol,
 - `fanout.csv`: `python -m tools.fanout` - group of N vs one-to-one, 30 messages, JSON.
 - `load_laptop.csv`, `frame_sizes.csv`: `python -m tools.bench --label laptop` -
   N clients in a ring, 200 messages each, "hello from the benchmark".
+- `load_laptop2.csv`, `load_laptop22.csv`, `load_laptop222.csv`: the same load test
+  repeated 3 times later that night; the PDF reports their median. `load_laptop.csv`
+  (the first run) was 2-4x faster, so it is kept as the best case.
 - `latency_summary.md`: `python -m tools.latency_summary` over the phone CSVs.

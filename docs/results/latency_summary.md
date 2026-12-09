@@ -12,5 +12,7 @@ All times in ms, measured on the phone with one clock.
 | busy | phoneD | text | 30 | 0 | 37.7 | 31.2 | 58.3 | 96.7 | 80.1 | 275.5 |
 | far | phoneA | json | 30 | 0 | 103.4 | 89.5 | 319.0 | 114.8 | 102.5 | 323.0 |
 | far | phoneA | text | 30 | 0 | 85.3 | 88.0 | 146.0 | 98.6 | 101.5 | 161.0 |
+| near2 | phoneA | json | 30 | 0 | 75.6 | 85.0 | 107.0 | 85.3 | 94.5 | 117.0 |
+| near2 | phoneA | text | 30 | 0 | 79.6 | 89.5 | 122.0 | 91.6 | 102.0 | 138.0 |
 | near | phoneA | json | 30 | 0 | 69.6 | 62.5 | 140.0 | 81.4 | 75.5 | 151.0 |
 | near | phoneA | text | 30 | 0 | 74.2 | 75.0 | 140.0 | 88.6 | 86.5 | 159.0 |
