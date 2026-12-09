@@ -136,7 +136,7 @@ Text: SEND id=9b1c to=bob ts=... len=19
 <ul>
   <li>Every message arrived well under 1 s. Almost all the time is Wi-Fi: the server itself needs ~9 ms (metric 2).</li>
   <li><b>Phone A alone</b> took either ~35 or ~100 ms per message, so its median moves with the mix (near vs near 2: ~20 ms). ~100 ms matches the hotspot's beacon interval: the phone's Wi-Fi sleeps to save power. When busy, the traffic kept it awake, so A was faster.</li>
-  <li><b>Far</b> moved the medians less than that, but added a few ~300 ms messages (4 of 60, vs 1 of 120 near): through walls the link slows down and retransmits.</li>
+  <li><b>Far</b> moved the medians less than that, but added a few ~300 ms messages (4 of 60, vs 1 of 120 near), likely because through walls the link slows down and retransmits; one far run is not enough to be sure.</li>
   <li><b>JSON vs text:</b> no consistent difference; ~25 bytes are negligible on Wi-Fi.</li>
 </ul>
 
