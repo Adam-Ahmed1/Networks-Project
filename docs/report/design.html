@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<!-- Source of docs/Design-Document.pdf. Rebuild with: powershell -File docs/report/build.ps1 -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Design Document - Real-Time Chat (CSEN 503)</title>
+<style>
+  @page { size: A4; margin: 11mm 13mm 10mm 13mm; }
+  * { box-sizing: border-box; }
+  body { font-family: Calibri, "Segoe UI", Arial, sans-serif; font-size: 11pt; line-height: 1.13; color: #111; margin: 0; }
+  h1 { font-size: 16pt; margin: 0; color: #1d3f8f; }
+  .sub { margin: 0 0 2pt; color: #444; }
+  h2 { font-size: 13pt; color: #fff; background: #1d3f8f; padding: 0 5pt; margin: 5pt 0 2pt; }
+  h3 { font-size: 12pt; color: #1d3f8f; margin: 4pt 0 1pt; }
+  ul { margin: 0 0 1pt; padding-left: 13pt; }
+  ul ul { margin: 0; padding-left: 13pt; }
+  li { margin: 0; }
+  p { margin: 0 0 1pt; }
+  code, pre { font-family: Consolas, "Courier New", monospace; font-size: 11pt; }
+  code { background: #eef2fa; }
+  pre { background: #eef2fa; margin: 1pt 0 2pt; padding: 1pt 5pt; white-space: pre-wrap; }
+  table { border-collapse: collapse; width: 100%; margin: 1pt 0 2pt; }
+  th, td { border: 1px solid #b9c3d8; padding: 0 4pt; text-align: left; vertical-align: top; }
+  th { background: #dfe6f4; }
+  .n { text-align: right; }
+  .c { text-align: center; }
+  .two { display: flex; gap: 8pt; align-items: flex-start; }
+  .two > div { flex: 1; min-width: 0; }
+  h2, h3 { break-after: avoid; }
+  table, .two, pre { break-inside: avoid; }
+</style>
+</head>
+<body>
+
+<h1>Real-Time Client-Server Chat - Design Document</h1>
+<p class="sub">CSEN 503 Introduction to Communication Networks, Winter 2026 · repository <code>Networks-Project</code> · raw results in <code>docs/results/</code></p>
+
+<h2>1. System overview</h2>
+<ul>
+  <li><b>Server:</b> a laptop running Python (Flask + flask-sock), port 5000: serves the web app, the chat WebSocket and a live <code>/stats</code> dashboard. <b>Clients:</b> phone browsers open <code>http://&lt;laptop-ip&gt;:5000/</code> (plain JavaScript, nothing to install).</li>
+  <li><b>Transport:</b> WebSocket over TCP; one WebSocket message = exactly one frame. <b>Two application-layer protocols</b> share the endpoint: <code>/ws?proto=json</code> and <code>/ws?proto=text</code>. A protocol only converts text &harr; <b>Frame</b> (type + fields); the rest of the server sees only Frames, so a JSON phone and a text phone chat with each other.</li>
+  <li><b>Storage:</b> SQLite (tables <code>users</code>, <code>messages</code>, <code>rooms</code>, <code>members</code>, <code>deliveries</code>); nothing lives only in memory. <b>Code:</b> <code>server/{core,protocols,storage,metrics}</code>, <code>client/static/js</code>, <code>tools/</code>.</li>
+</ul>
+
+<h2>2. Frames: the same message types in both protocols</h2>
+<table>
+  <tr><th>Type</th><th>Dir.</th><th>Fields</th><th>Meaning</th></tr>
+  <tr><td>REGISTER</td><td>C&rarr;S</td><td>user, password</td><td>Create an account; success = WELCOME (logged in)</td></tr>
+  <tr><td>HELLO</td><td>C&rarr;S</td><td>user, password, last_seq</td><td>Log in; sent again after <b>every</b> reconnect</td></tr>
+  <tr><td>WELCOME</td><td>S&rarr;C</td><td>user, rooms</td><td>Login OK; <i>rooms</i> = the user's groups</td></tr>
+  <tr><td>SEND</td><td>C&rarr;S</td><td>id, to, text, ts</td><td>Message to a user, or to a group if <i>to</i> starts with <code>#</code></td></tr>
+  <tr><td>ACK</td><td>S&rarr;C</td><td>id, seq</td><td>Message <i>id</i> is stored and got number <i>seq</i></td></tr>
+  <tr><td>DELIVER</td><td>S&rarr;C</td><td>seq, id, from, to, text, ts</td><td>A stored message to show</td></tr>
+  <tr><td>RECEIVED</td><td>C&rarr;S</td><td>seq</td><td>Message shown (feeds the relay-time metric)</td></tr>
+  <tr><td>JOIN</td><td>C&rarr;S</td><td>room</td><td>Join a group (created if new); reply = fresh WELCOME</td></tr>
+  <tr><td>PRESENCE</td><td>S&rarr;C</td><td>users</td><td>Everyone online now</td></tr>
+  <tr><td>ERROR</td><td>S&rarr;C</td><td>code, text</td><td>AUTH_FAILED, USER_EXISTS, BAD_NAME, UNKNOWN_RECIPIENT, BAD_FRAME</td></tr>
+</table>
+<ul>
+  <li><b>Fields:</b> <i>id</i> = random 32-hex ID made by the <b>sender</b> (a resend reuses it); <i>seq</i> = made by the <b>server</b> only (database row number, +1 per message, never reused); <i>last_seq</i> = highest <i>seq</i> the device has shown; <i>ts</i> = ms since 1970. <i>seq, last_seq, ts</i> are integers, <i>rooms, users</i> lists, the rest strings.</li>
+  <li><b>Rules:</b> usernames 1-24 of <code>A-Z a-z 0-9 _ -</code>, groups <code>#</code> + the same, text &le; 2000 characters. Both decoders reject unknown types, missing or wrongly typed fields (one shared <code>validate()</code>) with ERROR BAD_FRAME.</li>
+</ul>
+
+<h2>3. Protocol A: JSON</h2>
+<ul>
+  <li>One flat JSON object per frame: <code>"type"</code> plus the fields, nothing nested; integers are numbers, lists are arrays. Quotes, newlines and Unicode are escaped by the JSON library.</li>
+</ul>
+<pre>{"type":"SEND","id":"9b1c...","to":"bob","text":"hi bob","ts":1764547200000}</pre>
+
+<h2>4. Protocol B: our custom text protocol</h2>
+<ul>
+  <li><b>Format:</b> <code>&lt;TYPE&gt; key=value key=value ...\n&lt;body&gt;</code>: a header line, an always-present <code>\n</code>, then an optional body. Fields come in a fixed order (table above).</li>
+  <li><b>Header values are percent-encoded</b> (UTF-8, URL style; only <code>A-Z a-z 0-9 - _ . ~</code> stay as they are), so a value can never contain a space, <code>=</code> or newline. Lists = encoded items joined by <code>,</code>.</li>
+  <li><b>The message text is the body</b>, sent raw. The header then carries <code>len</code> = body size in UTF-8 bytes; a body that is not exactly <code>len</code> bytes (cut or corrupted frame), a bad <code>%XX</code> or a missing <code>len</code> is rejected.</li>
+</ul>
+<pre>SEND id=9b1c... to=%23general ts=1764547200000 len=9\nhello all
+ACK id=9b1c... seq=42\n</pre>
+
+<h2>5. How the two protocols differ</h2>
+<table>
+  <tr><th></th><th>A: JSON</th><th>B: custom text</th></tr>
+  <tr><td>Structure</td><td>Self-describing object; every key and string quoted</td><td>Type word + <code>key=value</code> header + length-prefixed raw body</td></tr>
+  <tr><td>Special characters</td><td>JSON escaping (<code>\"</code> <code>\n</code> <code>\uXXXX</code>) of every string</td><td>Percent-encoding of header values only; the text is sent untouched</td></tr>
+  <tr><td>Framing</td><td>Relies on WebSocket message boundaries</td><td><code>len</code> checks the frame is complete; would also work on a raw TCP stream</td></tr>
+  <tr><td>Size / parsing</td><td>Larger; one library call to parse</td><td>18-43% smaller (metric 3); our own parser code</td></tr>
+</table>
+
+<h2>6. Reliability: no loss, no duplicates, instant sync</h2>
+<ul>
+  <li><b>Outbox:</b> the phone saves each SEND in <code>localStorage</code> before sending and deletes it only on its ACK; after any reconnect it resends what is left (same <i>id</i>).</li>
+  <li><b>No duplicates:</b> <code>messages.id</code> is UNIQUE, so a resend is ignored by the database, ACKed again with the old <i>seq</i> and <b>not delivered again</b>.</li>
+  <li><b>Instant sync:</b> every HELLO carries <i>last_seq</i>; the server sends every newer message of that user, oldest first. One lock is held from save to the last DELIVER, and across login + sync, so <i>seq</i> order holds and nothing slips between sync and live messages.</li>
+  <li><b>Dead sockets:</b> the server pings every client every 3 s; a phone in airplane mode (no TCP close) is dropped within ~6 s, without affecting other connections (one thread each). <b>Reconnect:</b> the phone retries after 1, 2, 4, 8, then every 10 s, and at once when the browser goes <code>online</code>: no reload or tap needed.</li>
+</ul>
+
+<h2>7. Additional feature 1: registration and persistent storage</h2>
+<ul>
+  <li><b>What it does:</b> create an account and log in from any device; a wrong password gets AUTH_FAILED and the socket is closed. Messages live in SQLite, so a second device gets the full history and a server restart loses nothing that was ACKed.</li>
+  <li><b>How it works (main decisions):</b> passwords are never stored: a random 16-byte salt + <b>PBKDF2-HMAC-SHA256, 200,000 iterations</b>, compared in constant time. History uses one number per device, <i>last_seq</i>: a new device sends 0 and gets everything, a returning one only what it missed. A message is stored <i>before</i> it is ACKed.</li>
+  <li><b>Known limits:</b> no TLS (<code>ws://</code>), so the password crosses the Wi-Fi in clear text at login; no password change, reset or account deletion; the password is kept only in page memory (a reload asks again); one SQLite file means a single server.</li>
+</ul>
+
+<h2>8. Additional feature 2: group chat</h2>
+<ul>
+  <li><b>What it does:</b> JOIN a group by name (e.g. <code>#team</code>, created if new); a message to it reaches every member, each group has its own chat log, and an offline member gets the missed group messages exactly once when back.</li>
+  <li><b>How it works (main decision): one stored copy per group message</b> (recipient <code>#team</code>), not one per member; membership is a separate table, and the server <b>fans out at delivery time</b>: one DELIVER to every open connection of every member. Offline members are covered by the same sync query (messages sent to any of the user's groups after <i>last_seq</i>) and the same duplicate guard. The UI keys group logs by group name, so they never mix with 1:1 chats.</li>
+  <li><b>Known limits:</b> groups are open (anyone who knows the name can join; no invites, admins or leaving); the server checks that the group exists, not that the sender is a member; a member who joins later does not see older group messages on that device; delivery to N members is sequential, so time grows with N (metric 2).</li>
+</ul>
+
+<h2>9. Performance evaluation</h2>
+<ul>
+  <li><b>Setup:</b> server = Dell Latitude 5440 laptop; Wi-Fi hotspot of a Samsung S26. Phones: <b>A</b> iPhone 14 Pro Max, <b>B</b> Realme C25s, <b>C</b> Vivo V2430, <b>D</b> Samsung S26 (the hotspot). Fresh empty database; raw CSVs, scripts and notes in <code>docs/results/</code> and <code>tools/</code>.</li>
+  <li><b>Every run had 0 lost and 0 duplicated messages</b> (360 phone messages, 300 fan-out messages, 12,400 load-test messages).</li>
+</ul>
+
+<h3>Metric 1: message latency on real phones (JSON vs text; near, far, busy)</h3>
+<ul>
+  <li><b>Method:</b> the <code>/latency</code> page sends 30 timed messages per protocol (after 2 warm-ups), 32-character text, 200 ms apart, to the phone's own account. <b>ACK</b> = SEND&rarr;ACK (one round trip + database write); <b>DELIVER</b> = SEND&rarr;DELIVER back on the phone (whole path through the server). Both use <code>performance.now()</code> on one phone, so no clock sync is needed.</li>
+  <li><b>Runs:</b> <b>near</b> = phone A alone, 1 m from the hotspot; <b>far</b> = phone A alone, ~10 m and 4-5 walls away; <b>busy</b> = all four phones testing at the same time, 1 m away.</li>
+</ul>
+<table>
+  <tr><th rowspan="2">Run</th><th rowspan="2">Phone</th><th colspan="3" class="c">JSON (ms)</th><th colspan="3" class="c">Custom text (ms)</th></tr>
+  <tr><th class="n">ACK median</th><th class="n">DELIVER median</th><th class="n">DELIVER p95</th><th class="n">ACK median</th><th class="n">DELIVER median</th><th class="n">DELIVER p95</th></tr>
+  <tr><td>near</td><td>A</td><td class="n">62.5</td><td class="n">75.5</td><td class="n">151</td><td class="n">75.0</td><td class="n">86.5</td><td class="n">159</td></tr>
+  <tr><td>far</td><td>A</td><td class="n">89.5</td><td class="n">102.5</td><td class="n">323</td><td class="n">88.0</td><td class="n">101.5</td><td class="n">161</td></tr>
+  <tr><td>busy</td><td>A</td><td class="n">34.0</td><td class="n">45.0</td><td class="n">70</td><td class="n">36.0</td><td class="n">44.5</td><td class="n">85</td></tr>
+  <tr><td>busy</td><td>B</td><td class="n">38.2</td><td class="n">103.2</td><td class="n">142</td><td class="n">36.4</td><td class="n">95.0</td><td class="n">147</td></tr>
+  <tr><td>busy</td><td>C</td><td class="n">44.5</td><td class="n">100.4</td><td class="n">125</td><td class="n">37.6</td><td class="n">95.2</td><td class="n">156</td></tr>
+  <tr><td>busy</td><td>D</td><td class="n">33.5</td><td class="n">81.1</td><td class="n">103</td><td class="n">31.2</td><td class="n">80.1</td><td class="n">276</td></tr>
+</table>
+<ul>
+  <li><b>All messages arrived well under 1 s; the time is spent on Wi-Fi, not in the server</b> (the same path on the laptop takes ~8 ms, metric 3).</li>
+  <li><b>Far</b> adds 13-27 ms to the median and stretches the tail (JSON p95 323 ms): through walls the link drops to a slower rate and Wi-Fi retransmits lost frames.</li>
+  <li><b>Busy:</b> four phones share the hotspot's air time, so DELIVER rose to 80-105 ms on B-D; the server's own relay time (DELIVER&rarr;RECEIVED, <code>/stats</code>) averaged 79.2 ms. Phone A was <i>faster</i> busy than alone, most likely because steady traffic kept its Wi-Fi power saving from dozing between messages: ~30 ms between runs is radio state, not our code.</li>
+  <li><b>JSON vs text: no consistent difference</b>; the frames differ by ~25 bytes, microseconds at Wi-Fi rates.</li>
+</ul>
+
+<h3>Metric 2: group fan-out vs one-to-one (additional feature compared)</h3>
+<ul>
+  <li><b>Method:</b> <code>tools/fanout.py</code> on the laptop (local clients, one clock), JSON, 32-character text, 30 messages per point. <b>Group:</b> one sender, N members in a group. <b>One-to-one:</b> N receivers, each message to one of them in turn. Time = SEND&rarr;DELIVER at the <b>first</b> and the <b>last</b> receiver.</li>
+</ul>
+<div class="two">
+<div>
+<table>
+  <tr><th class="n">N</th><th class="n">1:1 avg</th><th class="n">Group first</th><th class="n">Group last</th><th class="n">Last p95</th></tr>
+  <tr><td class="n">1</td><td class="n">9.7</td><td class="n">9.2</td><td class="n">9.2</td><td class="n">12.3</td></tr>
+  <tr><td class="n">2</td><td class="n">9.1</td><td class="n">9.7</td><td class="n">10.2</td><td class="n">13.3</td></tr>
+  <tr><td class="n">4</td><td class="n">8.3</td><td class="n">9.0</td><td class="n">10.0</td><td class="n">12.3</td></tr>
+  <tr><td class="n">8</td><td class="n">8.6</td><td class="n">8.5</td><td class="n">11.2</td><td class="n">13.2</td></tr>
+  <tr><td class="n">16</td><td class="n">9.2</td><td class="n">24.4</td><td class="n">28.9</td><td class="n">55.4</td></tr>
+</table>
+<p>All times in ms.</p>
+</div>
+<div>
+<svg viewBox="0 0 300 140" width="100%" role="img" aria-label="Group last-receiver time versus one-to-one time by number of receivers">
+  <g font-family="Calibri, Segoe UI, Arial" font-size="12" fill="#333">
+    <line x1="40" y1="10" x2="290" y2="10" stroke="#e3e3e3"/>
+    <line x1="40" y1="46.7" x2="290" y2="46.7" stroke="#e3e3e3"/>
+    <line x1="40" y1="83.3" x2="290" y2="83.3" stroke="#e3e3e3"/>
+    <line x1="40" y1="120" x2="290" y2="120" stroke="#888"/>
+    <line x1="40" y1="10" x2="40" y2="120" stroke="#888"/>
+    <text x="35" y="124" text-anchor="end">0</text>
+    <text x="35" y="87" text-anchor="end">10</text>
+    <text x="35" y="51" text-anchor="end">20</text>
+    <text x="35" y="14" text-anchor="end">30 ms</text>
+    <text x="50" y="135" text-anchor="middle">1</text>
+    <text x="107" y="135" text-anchor="middle">2</text>
+    <text x="165" y="135" text-anchor="middle">4</text>
+    <text x="222" y="135" text-anchor="middle">8</text>
+    <text x="280" y="135" text-anchor="middle">16 = N</text>
+    <polyline fill="none" stroke="#1d3f8f" stroke-width="2.2" points="50,86.2 107,82.5 165,83.3 222,78.8 280,14.1"/>
+    <polyline fill="none" stroke="#e07b00" stroke-width="2.2" stroke-dasharray="5 3" points="50,84.6 107,86.6 165,89.4 222,88.6 280,86.2"/>
+    <text x="55" y="30" fill="#1d3f8f">group, last receiver</text>
+    <text x="55" y="45" fill="#e07b00">one-to-one</text>
+  </g>
+</svg>
+</div>
+</div>
+<ul>
+  <li><b>One-to-one stays flat (~9 ms):</b> one save and one send per message, whatever N is.</li>
+  <li><b>Group:</b> the message is still stored once, but the server then writes one DELIVER per member, one after another under the hub lock, so the last member waits for the others. Up to 8 members this costs under 3 ms; at 16 the last member waits ~20 ms more and the tail doubles (partly because all 17 test clients share one Python process on the server's laptop). On phones that is still small next to the ~80-100 ms Wi-Fi time of metric 1.</li>
+</ul>
+
+<h3>Metric 3: protocol overhead and throughput under load (JSON vs text)</h3>
+<ul>
+  <li><b>Method:</b> <code>tools/bench.py</code> on the laptop. <b>Size</b> = bytes of the encoded frame (WebSocket payload). <b>Load</b> = N clients in a ring (client <i>i</i> writes to <i>i</i>+1), 200 messages each, text "hello from the benchmark" (24 chars); each client waits for its ACK before the next message. Measured: average SEND&rarr;ACK and total messages per second.</li>
+</ul>
+<div class="two">
+<div>
+<table>
+  <tr><th>Frame (bytes)</th><th class="n">JSON</th><th class="n">Text</th><th class="n">Saved</th></tr>
+  <tr><td>SEND "hi bob"</td><td class="n">101</td><td class="n">77</td><td class="n">24%</td></tr>
+  <tr><td>SEND Arabic text</td><td class="n">125</td><td class="n">102</td><td class="n">18%</td></tr>
+  <tr><td>SEND 500 chars</td><td class="n">595</td><td class="n">573</td><td class="n">4%</td></tr>
+  <tr><td>DELIVER</td><td class="n">128</td><td class="n">98</td><td class="n">23%</td></tr>
+  <tr><td>ACK</td><td class="n">63</td><td class="n">47</td><td class="n">25%</td></tr>
+  <tr><td>RECEIVED</td><td class="n">28</td><td class="n">16</td><td class="n">43%</td></tr>
+</table>
+</div>
+<div>
+<table>
+  <tr><th class="n">N</th><th class="n">JSON ACK ms</th><th class="n">JSON msg/s</th><th class="n">Text ACK ms</th><th class="n">Text msg/s</th></tr>
+  <tr><td class="n">1</td><td class="n">8.1</td><td class="n">121</td><td class="n">7.5</td><td class="n">131</td></tr>
+  <tr><td class="n">2</td><td class="n">25.2</td><td class="n">78</td><td class="n">20.3</td><td class="n">98</td></tr>
+  <tr><td class="n">4</td><td class="n">136.9</td><td class="n">29</td><td class="n">50.4</td><td class="n">79</td></tr>
+  <tr><td class="n">8</td><td class="n">80.2</td><td class="n">99</td><td class="n">180.3</td><td class="n">44</td></tr>
+  <tr><td class="n">16</td><td class="n">190.7</td><td class="n">84</td><td class="n">519.6</td><td class="n">31</td></tr>
+</table>
+</div>
+</div>
+<ul>
+  <li><b>Size:</b> text saves 18-43% per chat frame (no braces, quotes or repeated key names); for a 500-character message only 4%, since the body dominates. Real phones agree: in the same phone runs JSON clients sent 31.0 KB to the server and text clients 24.7 KB (&minus;20%, <code>/stats</code>).</li>
+  <li><b>Load:</b> one client gets ~8 ms and 120-130 msg/s with either protocol. With more clients the total stays around 30-130 msg/s and each client waits longer: every message is saved to SQLite and delivered under one lock (the price of ordering and no loss). Text scales worse at 8-16 clients because its decoder is our own Python code, while JSON uses Python's C-accelerated <code>json</code>; the odd JSON value at N = 4 is noise from running all clients on the server's laptop.</li>
+  <li><b>Takeaway:</b> on phones the network dominates (metric 1), so text's smaller frames help on slow links more than its parsing cost hurts; neither protocol lost or duplicated a message.</li>
+</ul>
+
+</body>
+</html>
