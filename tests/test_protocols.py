@@ -1,9 +1,6 @@
-"""Checks that both protocols follow docs/PROTOCOL.md. Owner: member 2.
+"""Both protocols against docs/PROTOCOL.md. Owner: M2.
 
-Run from the repository root:
     python -m unittest discover tests
-
-The JavaScript side is checked against this one in tests/test_js_protocols.py.
 """
 import unittest
 

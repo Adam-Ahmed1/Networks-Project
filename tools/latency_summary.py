@@ -1,14 +1,6 @@
-"""Summarize the /latency runs for the report. Owner: member 1.
+"""Summarize the /latency CSVs into docs/results/latency_summary.md. Owner: M1.
 
-Usage, from the repository root, after saving runs from the phones:
     python -m tools.latency_summary
-
-Reads every docs/results/latency_<label>_<device>_<protocol>.csv written by the
-/latency page and prints one Markdown table (also saved as
-docs/results/latency_summary.md) that can be pasted into the README.
-
-Each row is one run: how many messages arrived, how many were lost, and the
-average, median and 95th percentile of SEND -> ACK and SEND -> DELIVER in ms.
 """
 import csv
 import math

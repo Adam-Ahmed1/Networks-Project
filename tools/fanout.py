@@ -1,17 +1,6 @@
-"""Group fan-out vs one-to-one delivery time: the additional-feature comparison
-for the report (group chat). Reuses BenchClient from tools/bench.py.
+"""Group fan-out vs one-to-one delivery time (group-chat feature). Owner: M1.
 
-Usage, from the repository root, with the server running:
     python -m tools.fanout --server 127.0.0.1:5000
-
-For each N it connects one sender and N receivers. All of them live in this
-one process, so every time is read from one clock:
-  one-to-one  the sender writes to ONE receiver while all N are online
-  group       the sender writes to a room whose members are all N receivers
-Each message's time is measured from SEND until the first and until the last
-receiver has its DELIVER. The server delivers to room members one after the
-other, so "last" should grow with N for groups and stay flat for one-to-one.
-The result is saved as docs/results/fanout.csv.
 """
 import argparse
 import statistics
@@ -59,8 +48,7 @@ def measure(server, protocol, n, count, mode):
             sender.acked[msg_id] = threading.Event()   # BenchClient expects one per ACK
             sent_at[msg_id] = time.perf_counter()
             sender.send(FrameType.SEND, id=msg_id, to=to, text=TEXT, ts=int(time.time() * 1000))
-            # Wait until every target has it (the arrival times themselves are
-            # stamped by each reader thread, so this polling does not affect them).
+            # Reader threads stamp the arrivals, so this polling does not affect them.
             deadline = time.monotonic() + TIMEOUT_S
             while time.monotonic() < deadline and not all(
                 any(k == msg_id for k, _ in r.deliveries) for r in targets

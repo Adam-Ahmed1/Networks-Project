@@ -1,4 +1,4 @@
-"""Checks the shared frame contract in server/core/frame.py. These pass already."""
+"""Shared frame contract (server/core/frame.py). Owner: team."""
 import unittest
 
 from server.core.frame import Frame, FrameError, validate
