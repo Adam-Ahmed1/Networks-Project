@@ -1,23 +1,18 @@
-# Er8y - a real-time client-server chat
+# Networks-Project
 
-CSEN 503 (Winter 2026). One laptop runs the server; the phones open the chat in
-their browsers over the same Wi-Fi or hotspot. No app to install.
+Real-time client-server messaging system for CSEN 503 (Winter 2026).
+One laptop runs the server; each team member's phone opens the chat in its
+browser over the same Wi-Fi.
 
-What it does:
+> **Status: skeleton.** The structure, the shared contract and the wiring are in
+> place. The logic is marked `TODO(M1)` ... `TODO(M4)` for the owner of each part.
+> Read [`docs/PROTOCOL.md`](docs/PROTOCOL.md) before writing any code.
 
-- **Accounts:** register and log in (passwords stored as salted PBKDF2 hashes).
-- **One-to-one and group chat:** write to a user or to a `#room`; joining a room creates it.
-- **Two application-layer protocols:** JSON and a custom text protocol, picked at login.
-  Clients on different protocols chat with each other.
-- **Reliability:** every message is ACKed; unACKed messages wait in an outbox and are
-  resent after a reconnect; the sender-made id stops duplicates; messages sent while a
-  phone was offline arrive on its next login (`last_seq` sync).
-- **Presence:** who is online, updated live; dead connections are dropped within 3-6 s.
-- **Live metrics:** `/stats` dashboard (connections, msg/s, bytes/s, relay time) and a
-  `/latency` test page for phones.
+## Interface
 
-Design and results: [`docs/Design-Document.pdf`](docs/Design-Document.pdf).
-Frame contract: [`docs/PROTOCOL.md`](docs/PROTOCOL.md).
+Works on phones and laptops. One log per conversation (a user or a `#room`), an online
+strip, All / People / Rooms tabs, profile and settings (theme, list layout), and a live
+`/stats` dashboard.
 
 ## Run it
 
@@ -33,6 +28,9 @@ python -m server.app
 The server prints the address to open on the phones, e.g. `http://192.168.1.10:5000/`,
 and the dashboard address `/stats`. The phones must be on the same Wi-Fi as the laptop,
 and Windows Firewall must allow Python on **private** networks (Windows asks the first time).
+
+On the laptop, open `http://localhost:5000/` (not the Wi-Fi address) to see the
+"Server status" button on the login page. Phones use the Wi-Fi address and do not see it.
 
 Tests: `python -m unittest discover tests`
 
@@ -64,24 +62,18 @@ clients can chat with each other.
 | `server/protocols/` | `base.py` interface, `json_proto.py`, `text_proto.py` | M2 |
 | `server/storage/db.py` | SQLite: users, messages, rooms, deliveries | M4 |
 | `server/metrics/stats.py` | Live counters for `/api/stats` | M4 |
-| `client/templates/`, `client/static/css/` | Chat page and dashboard page | M3 |
+| `client/templates/`, `client/static/css/`, `client/static/img/` | Chat page, dashboard page, styles and logo | M3 |
 | `client/static/js/frame.js` | Same contract as `frame.py`, for the browser | team |
 | `client/static/js/protocols/` | JSON and text protocol in JavaScript | M2 |
 | `client/static/js/connection.js` | Reconnect, outbox, `last_seq` | M1 |
 | `client/static/js/ui.js`, `stats.js` | Everything on screen | M3 |
 | `client/static/js/app.js` | Client wiring | shared (M1) |
 | `tests/` | Contract and protocol tests | M2 (+ everyone) |
-| `tools/bench.py` | Protocol benchmark (sizes, load) | M2 |
-| `client/templates/latency.html`, `client/static/js/latency.js`, `tools/latency_summary.py` | Phone latency test and summary | M1 |
-| `tools/fanout.py` | Group fan-out vs one-to-one | M1 |
+| `tools/bench.py` | Performance measurements for the report | M2 |
+| `tools/ui_demo.py` | Try the interface with fake data, no server needed | M3 |
 | `docs/PROTOCOL.md` | The shared contract | team |
 
-| Member | Role |
-|---|---|
-| M1 Adam | Transport & reliability |
-| M2 Abdalla | Protocols |
-| M3 Ahmed | User interface |
-| M4 Sherif | Storage, features & metrics |
+M1 = transport & reliability, M2 = protocols, M3 = user interface, M4 = storage, features & metrics.
 
 ## Team rules
 
@@ -90,5 +82,5 @@ clients can chat with each other.
 - Commit small and often, with clear messages, from your own GitHub account.
 - Contract files (`docs/PROTOCOL.md`, `frame.py`, `frame.js`) change only after the
   team agrees, and all three change in the same commit.
-- Before your part is "done": the tests pass and you can explain every line,
-  because each of us is questioned on the whole design.
+- Before your part is "done": comments explain *why*, the tests pass, and you can
+  explain every line, because each of us is questioned on the whole design.
