@@ -1,12 +1,6 @@
-"""Server entry point: web pages, the stats API and the chat WebSocket.
+"""Server entry point: pages, stats API and the chat WebSocket. Owner: M1.
 
-Run from the repository root (not from inside server/):
-    python -m server.app
-
-This file only wires the pieces together:
-    socket text --(protocol.decode)--> Frame --> hub.handle()
-    hub --> conn.send(Frame) --(protocol.encode)--> socket text
-The real logic lives in core/, protocols/, storage/ and metrics/.
+Run from the repository root:  python -m server.app
 """
 import csv
 import logging
@@ -36,7 +30,6 @@ app = Flask(
     template_folder=str(CLIENT_DIR / "templates"),
     static_folder=str(CLIENT_DIR / "static"),
 )
-# Keepalive: detect phones that vanished without closing the socket (see config.py).
 app.config["SOCK_SERVER_OPTIONS"] = {"ping_interval": config.PING_INTERVAL_SECONDS}
 sock = Sock(app)
 
@@ -64,17 +57,12 @@ def stats_api():
 
 @app.get("/latency")
 def latency_page():
-    """Latency test for the report, run on a phone (see static/js/latency.js)."""
     return render_template("latency.html")
 
 
 @app.post("/api/latency")
 def save_latency():
-    """Save one /latency run as docs/results/latency_<label>_<device>_<protocol>.csv.
-
-    The phone measures and the laptop keeps the file, so the numbers end up in
-    the repository for the report without copying anything off the phone.
-    """
+    """Save one /latency run as docs/results/latency_<label>_<device>_<protocol>.csv."""
     data = request.get_json(silent=True) or {}
     samples = data.get("samples")
     if not isinstance(samples, list) or not 1 <= len(samples) <= 1000:
@@ -92,9 +80,7 @@ def save_latency():
             row[key] = "" if value is None else value   # empty cell = lost
         rows.append(row)
 
-    # Only letters, digits and - from the phone reach the file name, so a label
-    # can never point the file outside docs/results. "_" is kept out because it
-    # separates the three parts (tools/latency_summary.py splits on it).
+    # Only letters, digits and "-" reach the file name ("_" separates the parts).
     parts = [re.sub(r"[^A-Za-z0-9-]", "", str(data.get(key, "")))[:24] or "x"
              for key in ("label", "device", "protocol")]
     path = RESULTS_DIR / f"latency_{'_'.join(parts)}.csv"
@@ -109,7 +95,7 @@ def save_latency():
 
 @sock.route("/ws")
 def chat_socket(ws):
-    """Runs once per client, in that client's own thread, until it disconnects."""
+    """One call per client, in its own thread, until it disconnects."""
     protocol = get_protocol(request.args.get("proto", config.DEFAULT_PROTOCOL))
     if protocol is None:
         ws.close(reason=1008, message="unknown protocol")
@@ -119,7 +105,7 @@ def chat_socket(ws):
     hub.attach(conn)
     try:
         while True:
-            raw = ws.receive()   # blocks until the next WebSocket message arrives
+            raw = ws.receive()
             if not isinstance(raw, str):
                 conn.send_error(ErrorCode.BAD_FRAME, "only text messages are allowed")
                 continue
@@ -127,26 +113,19 @@ def chat_socket(ws):
             try:
                 frame = protocol.decode(raw)
             except ProtocolError as error:
-                # A malformed frame is the client's mistake: tell it, keep the connection.
                 conn.send_error(ErrorCode.BAD_FRAME, str(error))
                 continue
             hub.handle(conn, frame)
     except ConnectionClosed:
-        pass  # normal: the tab was closed, the phone locked, or Wi-Fi dropped
+        pass
     except Exception:
-        # A bug while serving this client closes only this client's socket.
-        # Every other client runs in its own thread and is not affected.
-        log.exception("error while serving %r", conn)
+        log.exception("error while serving %r", conn)   # only this client is affected
     finally:
         hub.detach(conn)
 
 
 def lan_ip():
-    """The laptop's IP address on the local network (what phones should type).
-
-    Connecting a UDP socket sends no packet; it only makes the OS choose the
-    network interface it would use to reach the internet, and we read its IP.
-    """
+    """The laptop's Wi-Fi IP. A UDP connect sends nothing; it only picks the interface."""
     probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
         probe.connect(("8.8.8.8", 80))
@@ -161,6 +140,4 @@ if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s: %(message)s")
     print(f"Chat:      http://{lan_ip()}:{config.PORT}/")
     print(f"Dashboard: http://{lan_ip()}:{config.PORT}/stats")
-    # threaded=True: each client connection gets its own thread, so many phones
-    # can be connected at the same time.
-    app.run(host=config.HOST, port=config.PORT, threaded=True)
+    app.run(host=config.HOST, port=config.PORT, threaded=True)   # one thread per client
