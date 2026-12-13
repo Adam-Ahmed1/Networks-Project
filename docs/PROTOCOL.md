@@ -1,8 +1,6 @@
 # Protocol contract
 
-This file is the agreement between the server and the client, and between the
-four of us. If your code follows this file, it will work with everyone else's.
-**Changing anything here needs the whole team's agreement**, and the change must
+This file is the agreement between the server and the client. Any change must
 be made in three places together: this file, `server/core/frame.py` and
 `client/static/js/frame.js`.
 
